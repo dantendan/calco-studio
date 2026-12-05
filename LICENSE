@@ -21,6 +21,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ---
-The MIT license covers the source code only. The mascot "Punto" and the
-artwork derived from it (app icon, stickers and images under arte/, docs/img/
-and app/src/main/res/mipmap-*) are NOT covered: see arte/LEEME.md.
+The MIT license covers the source code only. The mascots "Punto", "Kitsu",
+"Raku" and "G-BO" and the artwork derived from them (app icon, stickers and
+images under arte/, docs/img/, app/src/main/assets/stickers/ and
+app/src/main/res/mipmap-*) are NOT covered: see arte/LEEME.md.

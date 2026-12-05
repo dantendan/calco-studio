@@ -29,7 +29,7 @@ public final class HojaLicencias extends Hoja {
         }
         contenido.addView(Tema.seccion(c, nombre));
         linea("Un proyecto de Partida 1: Guardada (@Partida1Guardada) · partida1guardada@gmail.com");
-        linea("Punto © Partida 1: Guardada");
+        linea("Punto, Kitsu, Raku y G-BO © Partida 1: Guardada");
         linea("Código MIT");
 
         contenido.addView(Tema.seccion(c, "Licencias de terceros"));

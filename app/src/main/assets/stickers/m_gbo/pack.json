@@ -1,0 +1,98 @@
+{
+ "nombre": "G-BO · Partida 1: Guardada",
+ "autor": "Partida 1: Guardada",
+ "creado": "2026-12-05T13:23:00+01:00",
+ "version": 1,
+ "stickers": [
+  {
+   "file": "01_base_idle.webp",
+   "emojis": [
+    "🙂",
+    "👋"
+   ],
+   "text": "G-BO: Hola"
+  },
+  {
+   "file": "02_emocion_idle.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "G-BO: ¡GG!"
+  },
+  {
+   "file": "03_picaro_idle.webp",
+   "emojis": [
+    "😏"
+   ],
+   "text": "G-BO: Te pillé"
+  },
+  {
+   "file": "04_sorpresa_idle.webp",
+   "emojis": [
+    "😮",
+    "❓"
+   ],
+   "text": "G-BO: ¿¡Qué!?"
+  },
+  {
+   "file": "05_pensativo_idle.webp",
+   "emojis": [
+    "🤔"
+   ],
+   "text": "G-BO: Mmm..."
+  },
+  {
+   "file": "06_enfado_idle.webp",
+   "emojis": [
+    "😡"
+   ],
+   "text": "G-BO: Rage quit"
+  },
+  {
+   "file": "07_triste_idle.webp",
+   "emojis": [
+    "😢",
+    "💀"
+   ],
+   "text": "G-BO: Game over"
+  },
+  {
+   "file": "08_base_talk.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "G-BO: ¿Jugamos?"
+  },
+  {
+   "file": "09_emocion_talk.webp",
+   "emojis": [
+    "🤩"
+   ],
+   "text": "G-BO: ¡Qué ilusión!"
+  },
+  {
+   "file": "10_sello_pulgar.webp",
+   "emojis": [
+    "👍",
+    "💰"
+   ],
+   "text": "G-BO: ¡Ofertón!"
+  },
+  {
+   "file": "11_sello_sello.webp",
+   "emojis": [
+    "🎁"
+   ],
+   "text": "G-BO: ¡Gratis!"
+  },
+  {
+   "file": "12_gesto_idle.webp",
+   "emojis": [
+    "🤑",
+    "💸"
+   ],
+   "text": "G-BO: 0 €"
+  }
+ ]
+}

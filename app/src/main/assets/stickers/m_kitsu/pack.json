@@ -1,0 +1,98 @@
+{
+ "nombre": "Kitsu · Partida 1: Guardada",
+ "autor": "Partida 1: Guardada",
+ "creado": "2026-12-05T13:23:00+01:00",
+ "version": 1,
+ "stickers": [
+  {
+   "file": "01_base_idle.webp",
+   "emojis": [
+    "🙂",
+    "👋"
+   ],
+   "text": "Kitsu: Hola"
+  },
+  {
+   "file": "02_emocion_idle.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Kitsu: ¡GG!"
+  },
+  {
+   "file": "03_picaro_idle.webp",
+   "emojis": [
+    "😏"
+   ],
+   "text": "Kitsu: Te pillé"
+  },
+  {
+   "file": "04_sorpresa_idle.webp",
+   "emojis": [
+    "😮",
+    "❓"
+   ],
+   "text": "Kitsu: ¿¡Qué!?"
+  },
+  {
+   "file": "05_pensativo_idle.webp",
+   "emojis": [
+    "🤔"
+   ],
+   "text": "Kitsu: Mmm..."
+  },
+  {
+   "file": "06_enfado_idle.webp",
+   "emojis": [
+    "😡"
+   ],
+   "text": "Kitsu: Rage quit"
+  },
+  {
+   "file": "07_triste_idle.webp",
+   "emojis": [
+    "😢",
+    "💀"
+   ],
+   "text": "Kitsu: Game over"
+  },
+  {
+   "file": "08_base_talk.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Kitsu: ¿Jugamos?"
+  },
+  {
+   "file": "09_emocion_talk.webp",
+   "emojis": [
+    "🤩"
+   ],
+   "text": "Kitsu: ¡Qué ilusión!"
+  },
+  {
+   "file": "10_beso_corazon.webp",
+   "emojis": [
+    "❤️",
+    "🥰"
+   ],
+   "text": "Kitsu: Te quiero"
+  },
+  {
+   "file": "11_beso_beso.webp",
+   "emojis": [
+    "😘",
+    "💋"
+   ],
+   "text": "Kitsu: ¡Muak!"
+  },
+  {
+   "file": "12_gesto_idle.webp",
+   "emojis": [
+    "💕"
+   ],
+   "text": "Kitsu: Corazón con las manos"
+  }
+ ]
+}

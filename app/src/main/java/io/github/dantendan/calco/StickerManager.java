@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.content.res.AssetManager;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -22,6 +23,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -69,6 +72,13 @@ public final class StickerManager {
 
     private static final String TAG = "CalcoStickers";
 
+    /** Paquetes de las mascotas de Partida 1: Guardada, dentro de la APK (assets/stickers/<id>/). */
+    public static final String[] MASCOTAS = {"m_punto", "m_kitsu", "m_raku", "m_gbo"};
+    public static final String MARCA = "Partida 1: Guardada";
+    private static final String ASSETS = "stickers";
+    /** Caché de los 4 paquetes de mascotas (inmutables: se leen una vez de la APK). */
+    private static List<Paquete> mascotasCache;
+
     private StickerManager() {
     }
 
@@ -94,12 +104,34 @@ public final class StickerManager {
         public final int version;
         /** Stickers propios (sin rellenos), del más nuevo al más viejo. */
         public final List<Sticker> propios;
+        /** Autor («» si no se ha indicado). */
+        public final String autor;
+        /** Fecha de creación en ms (0 si no se sabe). */
+        public final long creado;
+        /** Paquete de mascota incluido en la app: no se puede cambiar ni borrar. */
+        public final boolean soloLectura;
+        /** Llegó en un archivo compartido: se conserva el autor original. */
+        public final boolean importado;
 
-        Paquete(String id, String nombre, int version, List<Sticker> propios) {
+        Paquete(String id, String nombre, int version, List<Sticker> propios, String autor, long creado,
+                boolean soloLectura, boolean importado) {
             this.id = id;
             this.nombre = nombre;
             this.version = version;
             this.propios = propios;
+            this.autor = autor;
+            this.creado = creado;
+            this.soloLectura = soloLectura;
+            this.importado = importado;
+        }
+
+        /**
+         * Editor que WhatsApp muestra bajo el nombre del paquete. Solo para
+         * WhatsApp en este móvil: al compartir se exporta {@link #autor} tal cual.
+         */
+        public String editor() {
+            if (!autor.isEmpty()) return autor;
+            return importado ? "Autor desconocido" : MARCA;
         }
 
         /** WhatsApp solo acepta paquetes con algún sticker propio (los rellenos completan hasta 3). */
@@ -163,11 +195,82 @@ public final class StickerManager {
 
     public static Paquete paquete(Context c, String id) {
         if (!idValido(id)) return null;
+        if (esMascota(id)) {
+            for (Paquete p : mascotas(c)) if (p.id.equals(id)) return p;
+            return null;
+        }
         synchronized (StickerManager.class) {
             migrar(c);
             if (!indice(c).contains(id)) return null;
             return leer(c, id);
         }
+    }
+
+    public static boolean esMascota(String id) {
+        if (id == null) return false;
+        for (String m : MASCOTAS) if (m.equals(id)) return true;
+        return false;
+    }
+
+    /** Los paquetes de las mascotas, en orden. Vacío si la APK no los trae. */
+    public static List<Paquete> mascotas(Context c) {
+        synchronized (StickerManager.class) {
+            if (mascotasCache == null) {
+                List<Paquete> out = new ArrayList<>();
+                AssetManager am = c.getApplicationContext().getAssets();
+                for (String id : MASCOTAS) {
+                    try (InputStream in = am.open(ASSETS + "/" + id + "/pack.json")) {
+                        JSONObject o = new JSONObject(new String(leerTodo(in, 256 * 1024), StandardCharsets.UTF_8));
+                        Paquete p = desdeJson(id, o, true, f -> true);
+                        if (p != null && !p.propios.isEmpty()) out.add(p);
+                    } catch (Exception e) {
+                        Log.w(TAG, "paquete de mascota ilegible: " + id, e);
+                    }
+                }
+                mascotasCache = Collections.unmodifiableList(out);
+            }
+            return mascotasCache;
+        }
+    }
+
+    /** Todo lo que se ofrece a WhatsApp: los paquetes del usuario y los de las mascotas. */
+    public static List<Paquete> todos(Context c) {
+        List<Paquete> out = new ArrayList<>(paquetes(c));
+        out.addAll(mascotas(c));
+        return out;
+    }
+
+    /**
+     * Abre un sticker o el icono de un paquete (de la APK o del disco). Null si
+     * el nombre no es uno de los ficheros que sirve el paquete.
+     */
+    public static InputStream abrir(Context c, String id, String nombre) throws IOException {
+        if (!ficheroValido(nombre)) return null;
+        if (esMascota(id)) {
+            Paquete p = paquete(c, id);
+            if (p == null) return null;
+            boolean listado = TRAY.equals(nombre);
+            for (Sticker s : p.propios) if (s.fichero.equals(nombre)) listado = true;
+            return listado ? c.getApplicationContext().getAssets().open(ASSETS + "/" + id + "/" + nombre) : null;
+        }
+        File f = ficheroServible(c, id, nombre);
+        if (f == null) {
+            // Los paquetes que aún no se pueden publicar también tienen miniaturas.
+            if (!idValido(id) || TRAY.equals(nombre)) return null;
+            f = new File(carpeta(c, id), nombre);
+            if (!f.isFile()) return null;
+        }
+        return new java.io.FileInputStream(f);
+    }
+
+    /** Ruta del fichero dentro de los assets (para AssetManager.openFd) o null si no es de una mascota. */
+    public static String rutaAsset(Context c, String id, String nombre) {
+        if (!esMascota(id) || !ficheroValido(nombre)) return null;
+        Paquete p = paquete(c, id);
+        if (p == null) return null;
+        boolean listado = TRAY.equals(nombre);
+        for (Sticker s : p.propios) if (s.fichero.equals(nombre)) listado = true;
+        return listado ? ASSETS + "/" + id + "/" + nombre : null;
     }
 
     /**
@@ -221,6 +324,7 @@ public final class StickerManager {
             try {
                 pack.put("nombre", limpiarNombre(nombre));
                 pack.put("version", 1);
+                pack.put("creado", OffsetDateTime.now().toString());
                 pack.put("stickers", new JSONArray());
             } catch (Exception e) {
                 throw new IOException(e);
@@ -468,33 +572,237 @@ public final class StickerManager {
     }
 
     private static Paquete leer(Context c, String id) {
-        File f = new File(carpeta(c, id), "pack.json");
+        File dir = carpeta(c, id);
+        File f = new File(dir, "pack.json");
         try {
             JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
-            List<Sticker> propios = new ArrayList<>();
-            JSONArray lista = o.optJSONArray("stickers");
-            if (lista != null) {
-                for (int i = 0; i < lista.length(); i++) {
-                    JSONObject e = lista.optJSONObject(i);
-                    if (e == null) continue;
-                    String fichero = e.optString("file", "");
-                    if (!ficheroValido(fichero) || fichero.startsWith("base_")) continue;
-                    if (!new File(carpeta(c, id), fichero).isFile()) continue;
-                    JSONArray em = e.optJSONArray("emojis");
-                    List<String> emojis = new ArrayList<>();
-                    if (em != null) for (int k = 0; k < em.length() && emojis.size() < 3; k++) {
-                        String s = em.optString(k, "");
-                        if (!s.isEmpty()) emojis.add(s);
-                    }
-                    if (emojis.isEmpty()) emojis.add("🎨");
-                    propios.add(new Sticker(fichero, emojis.toArray(new String[0]),
-                            e.optString("text", "Sticker de Calco Studio"), false));
-                }
-            }
-            return new Paquete(id, o.optString("nombre", "Calco"), o.optInt("version", 1), propios);
+            return desdeJson(id, o, false, fichero -> new File(dir, fichero).isFile());
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static Paquete desdeJson(String id, JSONObject o, boolean soloLectura,
+                                     java.util.function.Predicate<String> existe) {
+        List<Sticker> propios = new ArrayList<>();
+        JSONArray lista = o.optJSONArray("stickers");
+        if (lista != null) {
+            for (int i = 0; i < lista.length(); i++) {
+                JSONObject e = lista.optJSONObject(i);
+                if (e == null) continue;
+                String fichero = e.optString("file", "");
+                if (!ficheroValido(fichero) || fichero.startsWith("base_")) continue;
+                if (!existe.test(fichero)) continue;
+                propios.add(new Sticker(fichero, emojisDe(e.optJSONArray("emojis")),
+                        e.optString("text", "Sticker de Calco Studio"), false));
+            }
+        }
+        long creado = fecha(o.opt("creado"));
+        // Un importado sin fecha se queda sin ella (su id es de cuando se importó, no de cuando se creó).
+        if (creado == 0 && !o.optBoolean("importado", false)) creado = creadoDeducido(id, propios);
+        return new Paquete(id, o.optString("nombre", "Calco"), o.optInt("version", 1), propios,
+                limpiarAutor(o.optString("autor", "")), creado, soloLectura, o.optBoolean("importado", false));
+    }
+
+    /** De 1 a 3 emojis cortos; si no hay ninguno válido, 🎨. */
+    static String[] emojisDe(JSONArray em) {
+        List<String> emojis = new ArrayList<>();
+        if (em != null) for (int k = 0; k < em.length() && emojis.size() < 3; k++) {
+            String s = em.optString(k, "").trim();
+            if (!s.isEmpty() && s.codePointCount(0, s.length()) <= 10 && !CONTROL_EMOJI.matcher(s).find()) {
+                emojis.add(s);
+            }
+        }
+        if (emojis.isEmpty()) emojis.add("🎨");
+        return emojis.toArray(new String[0]);
+    }
+
+    /** Fecha ISO-8601 (con o sin zona) o milisegundos; 0 si no vale o es absurda. */
+    static long fecha(Object v) {
+        long ms = 0;
+        try {
+            if (v instanceof Number) ms = ((Number) v).longValue();
+            else if (v instanceof String && !((String) v).isEmpty()) {
+                String t = (String) v;
+                try {
+                    ms = OffsetDateTime.parse(t).toInstant().toEpochMilli();
+                } catch (Exception e) {
+                    ms = Instant.parse(t).toEpochMilli();
+                }
+            }
+        } catch (Exception ignored) {
+            ms = 0;
+        }
+        long minimo = 1577836800000L; // 1-ene-2020
+        if (ms < minimo || ms > System.currentTimeMillis() + 86400000L) return 0;
+        return ms;
+    }
+
+    /** Paquetes de antes de la 1.7: la fecha sale del id («p» + ms en base 36) o del sticker más viejo. */
+    private static long creadoDeducido(String id, List<Sticker> propios) {
+        if (id.startsWith("p") && id.length() > 1) {
+            String n = id.substring(1);
+            int g = n.indexOf('_');
+            if (g > 0) n = n.substring(0, g);
+            try {
+                long ms = fecha(Long.parseLong(n, 36));
+                if (ms > 0) return ms;
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        long min = 0;
+        for (Sticker s : propios) {
+            java.util.regex.Matcher m = Pattern.compile("s_(\\d{12,14})").matcher(s.fichero);
+            if (m.find()) {
+                long ms = fecha(Long.parseLong(m.group(1)));
+                if (ms > 0 && (min == 0 || ms < min)) min = ms;
+            }
+        }
+        return min;
+    }
+
+    /**
+     * Controles que no deben llegar a un nombre, autor o texto: los de ASCII y C1,
+     * los de dirección (bidi) y los separadores de línea. Se conservan ZWJ y los
+     * selectores de variante, que forman parte de los emojis compuestos.
+     */
+    private static final Pattern CONTROL = Pattern.compile(
+            "[\\p{Cc}\\u2028\\u2029\\u200E\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069]");
+    private static final Pattern CONTROL_EMOJI = Pattern.compile(
+            "[\\p{Cc},\\u2028\\u2029\\u200E\\u200F\\u061C\\u202A-\\u202E\\u2066-\\u2069]");
+
+    static String limpiarAutor(String n) {
+        String s = n == null ? "" : CONTROL.matcher(n).replaceAll(" ").trim().replaceAll("\\s+", " ");
+        if (s.codePointCount(0, s.length()) > 60) s = s.substring(0, s.offsetByCodePoints(0, 60)).trim();
+        return s;
+    }
+
+    static byte[] leerTodo(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[16384];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            if (out.size() + n > max) throw new IOException("demasiado grande");
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    /** Guarda el autor de un paquete propio (sube la versión para que WhatsApp lo refresque). */
+    public static boolean fijarAutor(Context c, String id, String autor) {
+        synchronized (StickerManager.class) {
+            JSONObject pack = cargarPack(c, id);
+            if (pack == null) return false;
+            String nuevo = limpiarAutor(autor);
+            try {
+                if (nuevo.equals(pack.optString("autor", ""))) return true;
+                pack.put("autor", nuevo);
+                if (fecha(pack.opt("creado")) == 0) {
+                    Paquete p = leer(c, id);
+                    long ms = p != null && p.creado > 0 ? p.creado : System.currentTimeMillis();
+                    pack.put("creado", Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+                            .toOffsetDateTime().toString());
+                }
+                subirVersion(pack);
+                escribir(new File(carpeta(c, id), "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    /** Un sticker leído de un archivo compartido, ya validado. */
+    public static final class Entrante {
+        final byte[] webp;
+        final String[] emojis;
+        final String texto;
+
+        public Entrante(byte[] webp, String[] emojis, String texto) {
+            this.webp = webp;
+            this.emojis = emojis;
+            this.texto = texto;
+        }
+    }
+
+    /**
+     * Crea un paquete nuevo con stickers importados. Se escribe en una carpeta
+     * temporal que solo se renombra al final, así un fallo no deja un paquete a
+     * medias. Devuelve el id; lanza una excepción con un mensaje legible si no cabe.
+     */
+    public static String guardarImportado(Context c, String nombre, String autor, long creado,
+                                          List<Entrante> stickers, byte[] tray) throws IOException {
+        if (stickers.isEmpty()) throw new IOException("el paquete no tiene stickers válidos");
+        synchronized (StickerManager.class) {
+            migrar(c);
+            File raiz = raiz(c);
+            File[] restos = raiz.listFiles();
+            if (restos != null) for (File r : restos) if (r.getName().startsWith(".tmp_")) borrarCarpeta(r);
+            List<String> ids = indice(c);
+            if (ids.size() >= MAX_PAQUETES) {
+                throw new IOException("ya tienes " + MAX_PAQUETES + " paquetes: borra uno para importar este");
+            }
+            String id;
+            int n = 0;
+            do {
+                id = "p" + Long.toString(System.currentTimeMillis(), 36) + (n == 0 ? "" : "_" + n);
+                n++;
+            } while (ids.contains(id) || carpeta(c, id).exists());
+            File tmp = new File(raiz, ".tmp_" + id);
+            borrarCarpeta(tmp);
+            if (!tmp.mkdirs()) throw new IOException("no se pudo crear el paquete");
+            try {
+                JSONArray lista = new JSONArray();
+                long t = System.currentTimeMillis();
+                int total = Math.min(stickers.size(), MAX_STICKERS);
+                // En el mismo orden que el archivo: quien lo recibe lo ve igual que quien lo envió.
+                for (int i = 0; i < total; i++) {
+                    Entrante e = stickers.get(i);
+                    String fichero = "s_" + t + "_" + (i + 1) + ".webp";
+                    escribir(new File(tmp, fichero), e.webp);
+                    JSONObject o = new JSONObject();
+                    o.put("file", fichero);
+                    JSONArray em = new JSONArray();
+                    for (String x : e.emojis) em.put(x);
+                    o.put("emojis", em);
+                    o.put("text", e.texto);
+                    lista.put(o);
+                }
+                if (tray != null) escribir(new File(tmp, TRAY), tray);
+                JSONObject pack = new JSONObject();
+                pack.put("nombre", limpiarNombre(nombre));
+                pack.put("version", 1);
+                pack.put("autor", limpiarAutor(autor));
+                if (creado > 0) {
+                    pack.put("creado", Instant.ofEpochMilli(creado).atZone(java.time.ZoneId.systemDefault())
+                            .toOffsetDateTime().toString());
+                }
+                pack.put("importado", true);
+                pack.put("stickers", lista);
+                escribir(new File(tmp, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+                File dir = carpeta(c, id);
+                if (!tmp.renameTo(dir)) throw new IOException("no se pudo guardar el paquete");
+                ids.add(id);
+                guardarIndice(c, ids);
+                Paquete p = leer(c, id);
+                if (p != null && (tray == null || p.propios.size() < MIN_STICKERS)) hacerIcono(c, p);
+                return id;
+            } catch (IOException e) {
+                borrarCarpeta(tmp);
+                throw e;
+            } catch (Exception e) {
+                borrarCarpeta(tmp);
+                throw new IOException("no se pudo guardar el paquete", e);
+            }
+        }
+    }
+
+    private static void borrarCarpeta(File d) {
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) //noinspection ResultOfMethodCallIgnored
+            f.delete();
+        //noinspection ResultOfMethodCallIgnored
+        d.delete();
     }
 
     private static void subirVersion(JSONObject pack) throws Exception {
@@ -502,7 +810,7 @@ public final class StickerManager {
     }
 
     private static String limpiarNombre(String n) {
-        String s = n == null ? "" : n.replaceAll("\\p{Cntrl}", " ").trim().replaceAll("\\s+", " ");
+        String s = n == null ? "" : CONTROL.matcher(n).replaceAll(" ").trim().replaceAll("\\s+", " ");
         if (s.isEmpty()) s = "Mis stickers";
         // Se corta por puntos de código para no partir un emoji por la mitad.
         if (s.codePointCount(0, s.length()) > 60) s = s.substring(0, s.offsetByCodePoints(0, 60)).trim();

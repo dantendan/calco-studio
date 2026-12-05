@@ -29,6 +29,9 @@ public interface Anfitrion {
 
     void cerrarHoja();
 
+    /** Elige un archivo .calcostickers (o .wastickers) y lo importa como paquete nuevo. */
+    void importarPaquete();
+
     void activarVarita(boolean si);
 
     /** Herramienta de toque sobre el lienzo (TracingView.VARITA, LAZO, PINCEL o ninguna). */

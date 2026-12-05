@@ -1,0 +1,99 @@
+{
+ "nombre": "Punto · Partida 1: Guardada",
+ "autor": "Partida 1: Guardada",
+ "creado": "2026-12-05T13:23:00+01:00",
+ "version": 1,
+ "stickers": [
+  {
+   "file": "01_base_idle.webp",
+   "emojis": [
+    "🙂",
+    "👋"
+   ],
+   "text": "Punto: Hola"
+  },
+  {
+   "file": "02_emocion_idle.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Punto: ¡GG!"
+  },
+  {
+   "file": "03_picaro_idle.webp",
+   "emojis": [
+    "😏"
+   ],
+   "text": "Punto: Te pillé"
+  },
+  {
+   "file": "04_sorpresa_idle.webp",
+   "emojis": [
+    "😮",
+    "❓"
+   ],
+   "text": "Punto: ¿¡Qué!?"
+  },
+  {
+   "file": "05_pensativo_idle.webp",
+   "emojis": [
+    "🤔"
+   ],
+   "text": "Punto: Mmm..."
+  },
+  {
+   "file": "06_enfado_idle.webp",
+   "emojis": [
+    "😡"
+   ],
+   "text": "Punto: Rage quit"
+  },
+  {
+   "file": "07_triste_idle.webp",
+   "emojis": [
+    "😢",
+    "💀"
+   ],
+   "text": "Punto: Game over"
+  },
+  {
+   "file": "08_base_talk.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Punto: ¿Jugamos?"
+  },
+  {
+   "file": "09_emocion_talk.webp",
+   "emojis": [
+    "🤩"
+   ],
+   "text": "Punto: ¡Qué ilusión!"
+  },
+  {
+   "file": "10_guardar_estrellas.webp",
+   "emojis": [
+    "💾",
+    "✅"
+   ],
+   "text": "Punto: ¡Guardado!"
+  },
+  {
+   "file": "11_guardar_guino.webp",
+   "emojis": [
+    "⏳",
+    "💾"
+   ],
+   "text": "Punto: Guardando..."
+  },
+  {
+   "file": "12_guardar_sorpresa.webp",
+   "emojis": [
+    "😱",
+    "🙏"
+   ],
+   "text": "Punto: ¡No me borres!"
+  }
+ ]
+}

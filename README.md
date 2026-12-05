@@ -38,6 +38,8 @@ Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
 - **Color.** Saturación, contraste, brillo e invertir colores; fondo blanco, negro o gris.
 - **Exportar.** Vista previa y formato PNG, PNG transparente, JPG o **sticker para WhatsApp** (512×512 WebP de hasta 100 KB, recortado al dibujo y con contorno blanco opcional). Guarda en la galería, **comparte** con cualquier app o añade el sticker a WhatsApp. El modo Sticker guarda y comparte en WebP. Si la imagen aún tiene fondo, la hoja lo avisa y lo quita con un toque.
 - **Mis stickers.** Hasta 10 paquetes de 30 stickers: crea, renombra y borra paquetes, elige de 1 a 3 emojis por sticker, borra los que sobren y añade cada paquete a WhatsApp por separado.
+- **Paquetes de las mascotas.** Cuatro paquetes de 12 stickers listos para añadir a WhatsApp: **Punto**, **Kitsu**, **Raku** y **G-BO**, las mascotas de Partida 1: Guardada.
+- **Compartir paquetes.** Comparte cualquier paquete como un archivo `.calcostickers` (por WhatsApp, Telegram, correo…) con el **autor** y la **fecha de creación**. Quien lo reciba lo abre con Calco Studio o lo importa desde «Mis stickers» y lo añade a su WhatsApp. También importa archivos `.wastickers`.
 - **Fácil de usar.** Barra superior fija, herramientas abajo que cambian según lo que tengas seleccionado, paneles que dejan ver el resultado en vivo y pistas breves la primera vez e iconos propios en toda la interfaz. Al abrir un panel, el lienzo **se recoloca solo** para que la imagen entera quepa encima (y vuelve a su sitio al cerrarlo); con el panel abierto puedes seguir haciendo zoom con dos dedos. El botón Atrás o el gesto del sistema vuelve al paso anterior. Los paneles se cierran arrastrando el asa hacia abajo, y los más largos (Quitar fondo, Mesa de luz y Collage automático) se abren **compactos**, con lo esencial: arrastra el asa hacia arriba o toca «Más» para ver todas las opciones. En «Quitar fondo», **mantén pulsado «Original»** para comparar el recorte con la imagen tal cual.
 - **Abre desde otras apps** con «Compartir» o «Abrir con».
 
@@ -81,10 +83,13 @@ El icono se regenera con `python3 herramientas/icono.py` (necesita Pillow).
 - El modo automático reduce cada foto a 32×32 y saca 2-3 colores con k-medias, busca caras con `android.media.FaceDetector` para centrar el recorte, y puntúa cada plantilla (y cada proporción de lienzo) por la imagen que se pierde al recortar, ponderada por el área de cada hueco, con una asignación óptima de fotos a huecos. Sorpréndeme usa una semilla guardada en el collage, así que cada resultado es reproducible.
 - El tamaño real convierte centímetros a píxeles con `DisplayMetrics.xdpi`, corregido por el factor de la regla de calibración (guardado en las preferencias).
 - Los paquetes de stickers se sirven con `StickerContentProvider` (contrato del ejemplo oficial de WhatsApp: `metadata`, `stickers/<id>` y `stickers_asset/<id>/<fichero>`). Cada paquete vive en su carpeta con un identificador estable, su `pack.json` y un icono de bandeja PNG de 96×96. Solo se sirven el icono y los stickers listados, con la ruta comprobada. Las escrituras son atómicas (fichero temporal y renombrado). WhatsApp pide un mínimo de 3 stickers; hasta que un paquete tenga tres propios, se completa con stickers de relleno de Punto. El paquete «Calco» de versiones anteriores se migra solo, con su identificador, sin perder stickers.
+- Los paquetes de las mascotas van en `assets/stickers/<id>/` sin comprimir y se sirven con `AssetManager.openFd`; son de solo lectura y no cuentan en el límite de 10.
+- Formato `.calcostickers` (tipo `application/vnd.calco-studio.stickers+zip`): un zip con `pack.json` (`formato`, `version_formato`, `nombre`, `autor`, `creado` y `exportado` en ISO-8601 con zona, y la lista de stickers con sus emojis), `tray.png`, los WebP y `title.txt`/`author.txt` para las apps de `.wastickers`. Al importar se lee con topes (6 MB en total, 100 KB por sticker, 80 entradas), solo se aceptan nombres de fichero sencillos, cada WebP debe medir 512×512, el identificador lo pone la app y el paquete se escribe en una carpeta temporal que se renombra al final.
 
 ## Hoja de ruta
 
-- **1.6.1 (esta versión).** El botón Atrás vuelve al paso anterior en vez de cerrar la app.
+- **1.7 (esta versión).** Paquetes de stickers de las mascotas y compartir paquetes en un archivo `.calcostickers` con autor y fecha.
+- **1.6.1.** El botón Atrás vuelve al paso anterior en vez de cerrar la app.
 - **1.6.** Iconos propios en toda la app y emojis vectoriales de alta resolución.
 - 1.5.1: el lienzo ya no queda tapado por los paneles, paneles compactos y desplegables, comparar con la original al quitar el fondo.
 - 1.5: collages con plantillas, modo automático y Sorpréndeme, inicio por modos con recientes, mesa de luz avanzada (rejilla configurable, tamaño real con calibración, calcar por partes, brillo y temperatura), «Ver sobre» al quitar el fondo, color de las franjas de meme.
@@ -99,5 +104,5 @@ En la app, abre «Acerca de y licencias» al pie de Inicio o de la hoja Modo. To
 Un proyecto de Partida 1: Guardada (@Partida1Guardada) · contacto: partida1guardada@gmail.com
 
 - Código: [licencia MIT](LICENSE).
-- **Punto**, la mascota (© Partida 1: Guardada), y las fuentes Lilita One y Anton (SIL Open Font License 1.1) tienen su propia licencia: mira [arte/LEEME.md](arte/LEEME.md).
+- **Punto, Kitsu, Raku y G-BO**, las mascotas (© Partida 1: Guardada), y las fuentes Lilita One y Anton (SIL Open Font License 1.1) tienen su propia licencia: mira [arte/LEEME.md](arte/LEEME.md).
 - **Emojis:** Noto Emoji © Google, Apache License 2.0. Consulta la [atribución](arte/LEEME.md#noto-emoji) y la [licencia](arte/LICENSE_NotoEmoji.txt).

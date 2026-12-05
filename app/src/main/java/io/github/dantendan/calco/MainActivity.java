@@ -67,6 +67,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private static final int REQ_OPEN = 101;
     private static final int REQ_COLLAGE = 103;
     private static final int REQ_HUECO = 104;
+    private static final int REQ_PAQUETE = 105;
 
     private FrameLayout root;
     private TracingView tracing;
@@ -162,8 +163,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         });
 
         alCambiar();
-        Uri uri = extractImageUri(getIntent());
-        if (uri != null) loadUri(uri);
+        Uri paqueteRecibido = extraerPaquete(getIntent());
+        Uri uri = paqueteRecibido == null ? extractImageUri(getIntent()) : null;
+        if (paqueteRecibido != null) importarDesde(paqueteRecibido);
+        else if (uri != null) loadUri(uri);
     }
 
     /** Memoria para el historial: 1/8 de la RAM, entre 96 y 512 MB. */
@@ -743,6 +746,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                     aviso("No se pudo abrir la imagen", null, null);
                 }
                 modoPendiente = -1;
+            }
+        } else if (requestCode == REQ_PAQUETE) {
+            if (resultCode == RESULT_OK && data != null && esContent(data.getData())) {
+                importarDesde(data.getData());
             }
         } else if (requestCode == REQ_COLLAGE) {
             if (resultCode == RESULT_OK && data != null) {
@@ -1498,8 +1505,77 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (locked) return;
+        Uri paqueteRecibido = extraerPaquete(intent);
+        if (paqueteRecibido != null) {
+            importarDesde(paqueteRecibido);
+            return;
+        }
         Uri uri = extractImageUri(intent);
-        if (uri != null && !locked) loadUri(uri);
+        if (uri != null) loadUri(uri);
+    }
+
+    /** URI de un paquete de stickers que llega por VIEW o SEND (no una imagen); null si no lo es. */
+    private Uri extraerPaquete(Intent intent) {
+        if (intent == null) return null;
+        String action = intent.getAction();
+        Uri u = null;
+        if (Intent.ACTION_VIEW.equals(action)) u = intent.getData();
+        else if (Intent.ACTION_SEND.equals(action)) {
+            Object extra = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (extra instanceof Uri) u = (Uri) extra;
+        }
+        if (u == null || !"content".equals(u.getScheme())) return null;
+        return PaqueteArchivo.pareceArchivo(this, u, intent.getType()) ? u : null;
+    }
+
+    @Override
+    public void importarPaquete() {
+        if (locked) return;
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        // Los .calcostickers llegan con tipos distintos según la app (zip, octet-stream…): se valida al leer.
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_PAQUETE);
+        } catch (Exception e) {
+            aviso("No hay ningún explorador de archivos", null, null);
+        }
+    }
+
+    /** Importa en segundo plano y abre el paquete nuevo en «Mis stickers». */
+    private void importarDesde(Uri uri) {
+        aviso("Importando paquete…", null, null);
+        new Thread(() -> {
+            PaqueteArchivo.Importado hecho = null;
+            String error = null;
+            try {
+                hecho = PaqueteArchivo.importar(this, uri);
+            } catch (Exception e) {
+                error = e.getMessage() == null ? "no se pudo leer el archivo" : e.getMessage();
+            }
+            final PaqueteArchivo.Importado h = hecho;
+            final String err = error;
+            runOnUiThread(() -> {
+                if (destroyed || isFinishing()) return;
+                if (h == null) {
+                    aviso("No se pudo importar: " + err, null, null);
+                    return;
+                }
+                String txt = "«" + h.nombre + "» importado"
+                        + (h.autor.isEmpty() ? "" : " (de " + h.autor + ")")
+                        + (h.descartados > 0 ? " · " + h.descartados + " stickers no válidos" : "");
+                if (!locked) {
+                    // Desde la lista de «Mis stickers» solo se abre el paquete encima (atrás vuelve a ella).
+                    if (!(hoja instanceof HojaStickers && ((HojaStickers) hoja).esLista())) {
+                        abrirHoja(new HojaStickers(this));
+                    }
+                    abrirHoja(HojaStickers.paquete(this, h.id));
+                }
+                // Después de abrir las hojas, que al mostrarse ocultan los avisos.
+                aviso(txt, null, null);
+            });
+        }, "CalcoImportarPaquete").start();
     }
 
     private Uri extractImageUri(Intent intent) {

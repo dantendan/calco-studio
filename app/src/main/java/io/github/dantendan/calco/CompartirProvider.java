@@ -91,6 +91,7 @@ public class CompartirProvider extends ContentProvider {
         if (p.endsWith(".png")) return "image/png";
         if (p.endsWith(".jpg")) return "image/jpeg";
         if (p.endsWith(".webp")) return "image/webp";
+        if (p.endsWith(PaqueteArchivo.EXTENSION)) return PaqueteArchivo.MIME;
         return null;
     }
 

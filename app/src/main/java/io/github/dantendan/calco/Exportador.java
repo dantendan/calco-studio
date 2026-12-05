@@ -193,7 +193,7 @@ public final class Exportador {
      * La app que recibe puede seguir leyendo un archivo compartido hace poco:
      * se conservan los 3 más recientes y se borran los de más de una hora.
      */
-    private static void limpiarCompartidos(File dir) {
+    static void limpiarCompartidos(File dir) {
         File[] fs = dir.listFiles();
         if (fs == null) return;
         Arrays.sort(fs, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
@@ -240,7 +240,7 @@ public final class Exportador {
         }
     }
 
-    private static File reservarCompartido(File dir, String nombre) throws IOException {
+    static File reservarCompartido(File dir, String nombre) throws IOException {
         int punto = nombre.lastIndexOf('.');
         String base = nombre.substring(0, punto);
         String extension = nombre.substring(punto);

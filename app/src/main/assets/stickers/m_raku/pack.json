@@ -1,0 +1,97 @@
+{
+ "nombre": "Raku · Partida 1: Guardada",
+ "autor": "Partida 1: Guardada",
+ "creado": "2026-12-05T13:23:00+01:00",
+ "version": 1,
+ "stickers": [
+  {
+   "file": "01_base_idle.webp",
+   "emojis": [
+    "🙂",
+    "👋"
+   ],
+   "text": "Raku: Hola"
+  },
+  {
+   "file": "02_emocion_idle.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Raku: ¡GG!"
+  },
+  {
+   "file": "03_picaro_idle.webp",
+   "emojis": [
+    "😏"
+   ],
+   "text": "Raku: Te pillé"
+  },
+  {
+   "file": "04_sorpresa_idle.webp",
+   "emojis": [
+    "😮",
+    "❓"
+   ],
+   "text": "Raku: ¿¡Qué!?"
+  },
+  {
+   "file": "05_pensativo_idle.webp",
+   "emojis": [
+    "🤔"
+   ],
+   "text": "Raku: Mmm..."
+  },
+  {
+   "file": "06_enfado_idle.webp",
+   "emojis": [
+    "😡"
+   ],
+   "text": "Raku: Rage quit"
+  },
+  {
+   "file": "07_triste_idle.webp",
+   "emojis": [
+    "😢",
+    "💀"
+   ],
+   "text": "Raku: Game over"
+  },
+  {
+   "file": "08_base_talk.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Raku: ¿Jugamos?"
+  },
+  {
+   "file": "09_emocion_talk.webp",
+   "emojis": [
+    "🤩"
+   ],
+   "text": "Raku: ¡Qué ilusión!"
+  },
+  {
+   "file": "10_tajo_guardia.webp",
+   "emojis": [
+    "⚔️"
+   ],
+   "text": "Raku: En guardia"
+  },
+  {
+   "file": "11_tajo_tajo.webp",
+   "emojis": [
+    "💪",
+    "🔥"
+   ],
+   "text": "Raku: ¡Toma ya!"
+  },
+  {
+   "file": "12_tajo_carga.webp",
+   "emojis": [
+    "🤫"
+   ],
+   "text": "Raku: Spoiler..."
+  }
+ ]
+}

@@ -8,6 +8,12 @@ Punto, el espíritu de luz con un cristal de punto de guardado, es una de las ma
 
 La licencia MIT del código **no** cubre a Punto ni el arte derivado (el icono de la app en `app/src/main/res/mipmap-*`, Punto dentro de la app en `app/src/main/res/drawable-nodpi/punto_*.webp`, los stickers de relleno `app/src/main/res/raw/relleno_*.webp`, y las imágenes de `arte/punto/` y de `docs/img/`). Puedes verlo y compilar la app con él, pero no reutilizar el personaje en otros proyectos sin permiso de Partida 1: Guardada. Si haces un fork para publicarlo, cambia el icono y la mascota.
 
+## Kitsu, Raku y G-BO (y los paquetes de stickers)
+
+Kitsu, Raku y G-BO son las otras mascotas de **Partida 1: Guardada**. Sus paquetes de stickers, y el de Punto, están en `app/src/main/assets/stickers/` (arte creado con ayuda de IA para el canal y retocado; los textos usan Lilita One).
+
+© 2026 Partida 1: Guardada. Todos los derechos reservados. Como Punto, **no** están cubiertos por la licencia MIT: puedes usar los stickers en WhatsApp y compartirlos tal cual, pero no reutilizar los personajes en otros proyectos sin permiso.
+
 ## Fuente Lilita One
 
 `LilitaOne-Regular.ttf` (también en `app/src/main/res/font/lilita_one.ttf` y `docs/fuentes/`), de Juan Montoreano, con licencia SIL Open Font License 1.1: mira `OFL_LilitaOne.txt`.

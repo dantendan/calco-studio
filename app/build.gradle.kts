@@ -12,6 +12,11 @@ val firma = Properties().apply {
 }
 
 android {
+    // Los stickers de las mascotas se sirven a WhatsApp con AssetManager.openFd: sin comprimir.
+    androidResources {
+        noCompress += listOf("webp", "png")
+    }
+
     namespace = "io.github.dantendan.calco"
     compileSdk = 36
 
@@ -19,8 +24,8 @@ android {
         applicationId = "io.github.dantendan.calco"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.6.1"
+        versionCode = 10
+        versionName = "1.7"
     }
 
     signingConfigs {

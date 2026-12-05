@@ -12,6 +12,7 @@ import android.text.TextUtils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.List;
 
 /**
@@ -58,7 +59,7 @@ public class StickerContentProvider extends ContentProvider {
         List<String> seg = uri.getPathSegments();
         if (seg.size() == 1 && METADATA.equals(seg.get(0))) {
             MatrixCursor c = new MatrixCursor(COLUMNAS_PAQUETE);
-            for (StickerManager.Paquete p : StickerManager.paquetes(context)) {
+            for (StickerManager.Paquete p : StickerManager.todos(context)) {
                 if (p.publicable()) fila(c, p);
             }
             return c;
@@ -84,7 +85,7 @@ public class StickerContentProvider extends ContentProvider {
 
     private static void fila(MatrixCursor c, StickerManager.Paquete p) {
         c.addRow(new Object[]{
-                p.id, p.nombre, "Partida 1: Guardada", StickerManager.icono(), "", "",
+                p.id, p.nombre, p.editor(), StickerManager.icono(), "", "",
                 "partida1guardada@gmail.com", WEB, WEB, WEB,
                 // +1 desde la 1.5: la marca cambió de nombre y WhatsApp debe refrescar el paquete.
                 String.valueOf(p.version + 1), 0, 0
@@ -112,6 +113,15 @@ public class StickerContentProvider extends ContentProvider {
 
     @Override
     public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
+        String asset = rutaMascota(uri, mode);
+        if (asset != null) {
+            try {
+                // Los webp y png van sin comprimir en la APK (noCompress), así que openFd funciona.
+                return getContext().getAssets().openFd(asset);
+            } catch (IOException e) {
+                throw new FileNotFoundException(uri.toString());
+            }
+        }
         File file = resolver(uri, mode);
         ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
         return new AssetFileDescriptor(pfd, 0, file.length());
@@ -119,7 +129,59 @@ public class StickerContentProvider extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
+        String asset = rutaMascota(uri, mode);
+        if (asset != null) {
+            // openFile debe dar el fichero solo (no la APK entera): se copia por una tubería.
+            java.io.InputStream in;
+            try {
+                in = getContext().getAssets().open(asset);
+            } catch (IOException e) {
+                throw new FileNotFoundException(uri.toString());
+            }
+            ParcelFileDescriptor[] tubo;
+            try {
+                tubo = ParcelFileDescriptor.createReliablePipe();
+            } catch (IOException e) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                }
+                throw new FileNotFoundException(uri.toString());
+            }
+            Thread t = new Thread(() -> {
+                // Si la lectura falla, el lector recibe el error (no un webp cortado que parezca bueno).
+                try (java.io.InputStream i = in) {
+                    java.io.OutputStream o = new java.io.FileOutputStream(tubo[1].getFileDescriptor());
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = i.read(buf)) > 0) o.write(buf, 0, n);
+                    tubo[1].close();
+                } catch (IOException e) {
+                    try {
+                        tubo[1].closeWithError("no se pudo leer el sticker");
+                    } catch (IOException ignored) {
+                    }
+                }
+            }, "CalcoMascota");
+            t.setDaemon(true);
+            t.start();
+            return tubo[0];
+        }
         return ParcelFileDescriptor.open(resolver(uri, mode), ParcelFileDescriptor.MODE_READ_ONLY);
+    }
+
+    /** Ruta en assets si la URI pide un fichero de un paquete de mascota; null en otro caso. */
+    private String rutaMascota(Uri uri, String mode) throws FileNotFoundException {
+        Context context = getContext();
+        if (context == null) throw new FileNotFoundException("sin contexto");
+        if (mode != null && !"r".equals(mode)) throw new FileNotFoundException("solo lectura");
+        List<String> seg = uri.getPathSegments();
+        if (seg.size() != 3 || !STICKERS_ASSET.equals(seg.get(0)) || !StickerManager.esMascota(seg.get(1))) {
+            return null;
+        }
+        String r = StickerManager.rutaAsset(context, seg.get(1), seg.get(2));
+        if (r == null) throw new FileNotFoundException(uri.toString());
+        return r;
     }
 
     private File resolver(Uri uri, String mode) throws FileNotFoundException {

@@ -1,0 +1,69 @@
+<p align="center">
+  <img src="docs/img/icono.png" width="160" alt="Icono de Calco Studio: Punto junto a un folio con una estrella a medio calcar">
+</p>
+
+<h1 align="center">Calco Studio</h1>
+<p align="center"><b>Calca, recorta y crea.</b><br>
+Mesa de luz y editor de imágenes por capas para Android: calcos, stickers de WhatsApp, memes y collages.<br>
+Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
+
+<p align="center">
+  <a href="https://dantendan.github.io/calco-studio/">Página web</a> ·
+  <a href="https://github.com/dantendan/calco-studio/releases/latest">Descargar la APK</a>
+</p>
+
+---
+
+## Qué hace
+
+- **Mesa de luz.** Pon una imagen, coloca un folio encima y pulsa **Bloquear**: la interfaz desaparece, el brillo sube al máximo, la pantalla no se apaga y el tacto queda desactivado para que el papel no mueva nada. Se sale pulsando **VOL+ y VOL− a la vez**.
+- **Capas.** Hasta 8 imágenes: muévelas y escálalas con el dedo, cambia su orden, su opacidad y su visibilidad, gíralas, espéjalas o fúndelas en una sola.
+- **Quitar el fondo.** Automático por capa (pensado para dibujos sobre papel y fondos lisos) y con **varita mágica** para retocar.
+- **Sólo líneas.** Convierte un dibujo en líneas de alto contraste, ideal para calcar o para stickers.
+- **Color.** Saturación, contraste, brillo e invertir colores.
+- **Exportar.** PNG con fondo, PNG transparente, JPG o **sticker para WhatsApp**: Calco Studio recorta el dibujo, lo deja en 512×512 WebP y lo añade a su propio paquete de stickers.
+- **Abre desde otras apps** con «Compartir» o «Abrir con».
+
+## Instalar
+
+1. Descarga `CalcoStudio-<versión>.apk` desde [Releases](https://github.com/dantendan/calco-studio/releases/latest).
+2. Ábrela en el móvil. Si Android lo pide, permite instalar apps desde ese origen (el navegador o el gestor de archivos).
+3. Requiere **Android 8.0** o superior.
+
+La APK se firma siempre con la misma clave. Las versiones nuevas se instalan encima sin perder nada.
+
+## Privacidad
+
+Calco Studio **no tiene permiso de internet**: no puede enviar nada a ningún sitio. Las imágenes se procesan en el móvil y solo salen de él cuando tú las guardas o las compartes. En Android 9 o anterior pide permiso de almacenamiento únicamente para guardar en la galería.
+
+## Compilar
+
+Requiere JDK 17 y el SDK de Android.
+
+```bash
+./gradlew assembleRelease
+```
+
+La APK queda en `app/build/outputs/apk/release/`. Sin clave de publicación propia se firma con la de depuración; para usar una, crea un `keystore.properties` (con `storeFile`, `storePassword`, `keyAlias` y `keyPassword`) fuera del repositorio y apunta a él con la variable `CALCO_KEYSTORE_PROPS`.
+
+El icono se regenera con `python3 herramientas/icono.py` (necesita Pillow).
+
+## Detalles técnicos
+
+- Java puro, sin dependencias externas. Android 8 (API 26) o superior.
+- El fondo se detecta a media resolución con un relleno desde los bordes y un color de referencia mediano; la máscara se suaviza y se aplica a resolución completa.
+- El procesado va en un hilo aparte y descarta resultados antiguos si cambias ajustes mientras trabaja.
+- Las imágenes se cargan con la orientación EXIF corregida y un máximo de 1800 px de lado.
+- El paquete de stickers se sirve con `StickerContentProvider`. WhatsApp pide un mínimo de 3 stickers; hasta que haya tres dibujos propios, el paquete se completa con stickers de relleno.
+
+## Hoja de ruta
+
+- Deshacer y rehacer para todo, tocar una capa para seleccionarla y una barra de herramientas que cambia con lo seleccionado.
+- Texto y memes, contorno y sombra para stickers, varios paquetes.
+- Collages y un **modo automático** que propone marcos, rejillas y plantillas.
+- Mesa de luz avanzada: rejilla configurable, tamaño real en centímetros y calcar por partes.
+
+## Créditos y licencia
+
+- Código: [licencia MIT](LICENSE).
+- **Punto**, la mascota, y la fuente Lilita One tienen su propia licencia: mira [arte/LEEME.md](arte/LEEME.md).

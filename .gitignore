@@ -1,0 +1,15 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+# Material local que no se publica
+pruebas/
+*.apk
+*.aab
+*.jks
+*.keystore
+keystore.properties
+privado/

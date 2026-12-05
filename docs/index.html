@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calco Studio · Calca, recorta y crea</title>
+<meta name="description" content="Mesa de luz y editor de imágenes por capas para Android: calcos, stickers de WhatsApp, memes y collages. Sin cuenta, sin anuncios y sin internet.">
+<meta property="og:title" content="Calco Studio · Calca, recorta y crea">
+<meta property="og:description" content="Mesa de luz y editor por capas para Android. Gratis, sin anuncios y sin internet.">
+<meta property="og:image" content="https://dantendan.github.io/calco-studio/img/tarjeta.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#141A2E">
+<link rel="icon" type="image/png" href="img/icono.png">
+<style>
+@font-face { font-family: "Lilita One"; src: url("fuentes/LilitaOne-Regular.ttf") format("truetype"); font-display: swap; }
+:root {
+  --noche: #141A2E; --noche2: #1F2843; --noche3: #2A3558;
+  --turquesa: #2EC4B6; --naranja: #FF8A3D; --crema: #F4ECDC; --texto: #E9EDF7; --suave: #A9B3CC;
+  --radio: 22px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation: none !important; transition: none !important; } }
+body { margin: 0; background: var(--noche); color: var(--texto); font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow-x: hidden; }
+a { color: var(--turquesa); }
+h1, h2, h3 { font-family: "Lilita One", system-ui, sans-serif; font-weight: 400; letter-spacing: .3px; line-height: 1.15; margin: 0 0 .5em; }
+h2 { font-size: clamp(30px, 4.4vw, 46px); }
+h3 { font-size: 24px; }
+.envoltura { max-width: 1120px; margin: 0 auto; padding: 0 22px; }
+
+/* Cabecera */
+nav { position: sticky; top: 0; z-index: 10; background: rgba(20,26,46,.82); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,.06); }
+nav .envoltura { display: flex; align-items: center; gap: 14px; height: 62px; }
+nav .marca { display: flex; align-items: center; gap: 10px; color: var(--texto); text-decoration: none; font-family: "Lilita One", sans-serif; font-size: 22px; }
+nav .marca img { width: 36px; height: 36px; border-radius: 10px; }
+nav .enlaces { margin-left: auto; display: flex; gap: 20px; }
+nav .enlaces a { color: var(--suave); text-decoration: none; font-weight: 600; font-size: 15px; }
+nav .enlaces a:hover { color: var(--texto); }
+@media (max-width: 720px) { nav .enlaces { display: none; } }
+
+/* Portada */
+.portada { position: relative; padding: 70px 0 90px; overflow: hidden; }
+.portada::before { content: ""; position: absolute; inset: -30% -10% auto; height: 120%; background: radial-gradient(closest-side, rgba(46,196,182,.30), transparent 70%); pointer-events: none; }
+.portada .envoltura { position: relative; display: grid; grid-template-columns: 1.1fr .9fr; gap: 40px; align-items: center; }
+@media (max-width: 880px) { .portada .envoltura { grid-template-columns: 1fr; text-align: center; } }
+.portada .icono { width: 112px; height: 112px; border-radius: 28px; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+.portada h1 { font-size: clamp(46px, 7vw, 82px); margin: 18px 0 6px; }
+.portada h1 span { color: var(--turquesa); }
+.lema { font-family: "Lilita One", sans-serif; font-size: clamp(22px, 3vw, 30px); color: var(--naranja); margin: 0 0 14px; }
+.portada p.intro { color: var(--suave); font-size: 19px; max-width: 34em; }
+@media (max-width: 880px) { .portada p.intro { margin-inline: auto; } }
+.botones { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 26px; }
+@media (max-width: 880px) { .botones { justify-content: center; } }
+.boton { display: inline-flex; align-items: center; gap: 10px; padding: 15px 26px; border-radius: 999px; font-weight: 700; text-decoration: none; font-size: 17px; transition: transform .15s ease, box-shadow .15s ease; }
+.boton:hover { transform: translateY(-2px); }
+.boton.principal { background: var(--naranja); color: #1b1200; box-shadow: 0 10px 26px rgba(255,138,61,.35); }
+.boton.secundario { background: var(--noche3); color: var(--texto); }
+.boton svg { width: 22px; height: 22px; }
+.sellos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+@media (max-width: 880px) { .sellos { justify-content: center; } }
+.sello { background: rgba(46,196,182,.12); color: var(--turquesa); border: 1px solid rgba(46,196,182,.35); padding: 6px 14px; border-radius: 999px; font-size: 14px; font-weight: 700; }
+
+.escena { position: relative; height: 560px; }
+@media (max-width: 880px) { .escena { height: 480px; } }
+.movil { position: absolute; width: 250px; border-radius: 36px; padding: 10px; background: #0b0f1c; box-shadow: 0 30px 60px rgba(0,0,0,.55), inset 0 0 0 2px #2c3554; }
+.movil img { display: block; width: 100%; border-radius: 27px; }
+.escena .m1 { left: 50%; top: 10px; transform: translateX(-80%) rotate(-6deg); }
+.escena .m2 { left: 50%; top: 50px; transform: translateX(-10%) rotate(5deg); }
+.escena .punto { position: absolute; width: 170px; right: 2%; bottom: -10px; filter: drop-shadow(0 0 30px rgba(46,196,182,.55)); animation: flotar 4.5s ease-in-out infinite; }
+@media (max-width: 880px) {
+  .escena { height: 440px; max-width: 420px; margin: 0 auto; width: 100%; }
+  .escena .movil { width: 180px; border-radius: 28px; padding: 7px; }
+  .escena .movil img { border-radius: 22px; }
+  .escena .m1 { transform: translateX(-95%) rotate(-6deg); }
+  .escena .m2 { transform: translateX(-5%) rotate(5deg); }
+  .escena .punto { width: 110px; right: 0; bottom: 0; }
+}
+@keyframes flotar { 0%,100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-16px) rotate(3deg); } }
+
+/* Secciones */
+section { padding: 90px 0; }
+section.alterna { background: var(--noche2); }
+.cabeza { text-align: center; max-width: 720px; margin: 0 auto 50px; }
+.cabeza p { color: var(--suave); font-size: 19px; }
+
+.rejilla { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+@media (max-width: 900px) { .rejilla { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 600px) { .rejilla { grid-template-columns: 1fr; } }
+.tarjeta { background: var(--noche2); border: 1px solid rgba(255,255,255,.06); border-radius: var(--radio); padding: 26px; transition: transform .2s ease, border-color .2s ease; }
+section.alterna .tarjeta { background: var(--noche); }
+.tarjeta:hover { transform: translateY(-4px); border-color: rgba(46,196,182,.45); }
+.tarjeta .ico { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; margin-bottom: 14px; background: rgba(46,196,182,.14); color: var(--turquesa); }
+.tarjeta .ico.n { background: rgba(255,138,61,.14); color: var(--naranja); }
+.tarjeta .ico svg { width: 28px; height: 28px; }
+.tarjeta h3 { font-size: 22px; margin-bottom: .3em; }
+.tarjeta p { margin: 0; color: var(--suave); }
+
+/* Mesa de luz */
+.mesa { display: grid; grid-template-columns: .9fr 1.1fr; gap: 50px; align-items: center; }
+@media (max-width: 880px) { .mesa { grid-template-columns: 1fr; } }
+.mesa .movil { position: relative; margin: 0 auto; width: 270px; }
+.pasos { list-style: none; padding: 0; margin: 24px 0 0; counter-reset: paso; }
+.pasos li { counter-increment: paso; position: relative; padding: 0 0 22px 62px; }
+.pasos li::before { content: counter(paso); position: absolute; left: 0; top: -4px; width: 44px; height: 44px; border-radius: 14px; background: var(--turquesa); color: var(--noche); font-family: "Lilita One", sans-serif; font-size: 24px; display: grid; place-items: center; }
+.pasos b { display: block; font-size: 19px; }
+.pasos span { color: var(--suave); }
+kbd { background: var(--noche3); border: 1px solid #3a4670; border-bottom-width: 3px; border-radius: 8px; padding: 1px 8px; font: 700 15px system-ui, sans-serif; color: var(--texto); }
+
+/* Galería */
+.galeria { display: flex; gap: 26px; justify-content: center; flex-wrap: wrap; }
+.galeria figure { margin: 0; text-align: center; }
+.galeria .movil { position: relative; width: 230px; }
+.galeria figcaption { margin-top: 14px; color: var(--suave); font-weight: 600; }
+
+/* Sticker */
+.sticker { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; align-items: center; }
+@media (max-width: 880px) { .sticker { grid-template-columns: 1fr; } }
+.cuadros { border-radius: var(--radio); padding: 34px; display: grid; place-items: center;
+  background-color: #2a3352; background-image: linear-gradient(45deg, #333d61 25%, transparent 25%), linear-gradient(-45deg, #333d61 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #333d61 75%), linear-gradient(-45deg, transparent 75%, #333d61 75%);
+  background-size: 28px 28px; background-position: 0 0, 0 14px, 14px -14px, -14px 0; }
+.cuadros img { width: min(100%, 320px); filter: drop-shadow(0 12px 18px rgba(0,0,0,.4)); }
+.burbuja { display: inline-block; background: #0f3b35; color: #dff7f2; padding: 10px 16px; border-radius: 18px 18px 18px 4px; margin-top: 16px; font-size: 15px; }
+
+/* Instalar */
+.instalar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; counter-reset: inst; }
+@media (max-width: 880px) { .instalar { grid-template-columns: 1fr; } }
+.instalar .tarjeta { position: relative; padding-top: 34px; }
+.instalar .tarjeta::before { counter-increment: inst; content: counter(inst); position: absolute; top: -18px; left: 24px; width: 40px; height: 40px; border-radius: 50%; background: var(--naranja); color: #1b1200; font-family: "Lilita One", sans-serif; font-size: 22px; display: grid; place-items: center; }
+.nota { text-align: center; color: var(--suave); margin-top: 28px; }
+
+/* Punto */
+.mascota { display: grid; grid-template-columns: auto 1fr; gap: 40px; align-items: center; }
+@media (max-width: 760px) { .mascota { grid-template-columns: 1fr; text-align: center; } }
+.caras { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) { .caras { justify-content: center; } }
+.caras img { width: 96px; height: 96px; object-fit: contain; background: var(--noche); border-radius: 20px; padding: 8px; transition: transform .2s ease; }
+.caras img:hover { transform: scale(1.12) rotate(-4deg); }
+
+/* Hoja de ruta */
+.ruta { max-width: 760px; margin: 0 auto; display: grid; gap: 14px; }
+.ruta div { display: flex; gap: 16px; align-items: flex-start; background: var(--noche); border-radius: 18px; padding: 18px 22px; }
+.ruta .ver { flex: none; font-family: "Lilita One", sans-serif; color: var(--noche); background: var(--turquesa); border-radius: 10px; padding: 2px 10px; }
+.ruta .ver.prox { background: var(--noche3); color: var(--suave); }
+
+footer { padding: 50px 0 70px; text-align: center; color: var(--suave); font-size: 15px; }
+footer img { width: 64px; filter: drop-shadow(0 0 16px rgba(46,196,182,.5)); }
+
+.aparece { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
+.aparece.visto { opacity: 1; transform: none; }
+</style>
+<noscript><style>.aparece { opacity: 1; transform: none; }</style></noscript>
+</head>
+<body>
+
+<nav>
+  <div class="envoltura">
+    <a class="marca" href="#"><img src="img/icono.png" alt="">Calco Studio</a>
+    <div class="enlaces">
+      <a href="#funciones">Funciones</a>
+      <a href="#mesa">Mesa de luz</a>
+      <a href="#instalar">Instalar</a>
+      <a href="https://github.com/dantendan/calco-studio">GitHub</a>
+    </div>
+  </div>
+</nav>
+
+<header class="portada">
+  <div class="envoltura">
+    <div>
+      <img class="icono" src="img/icono.png" alt="Icono de Calco Studio">
+      <h1>Calco <span>Studio</span></h1>
+      <p class="lema">Calca, recorta y crea.</p>
+      <p class="intro">Una mesa de luz y un editor por capas en tu Android. Pon un folio encima de la pantalla y calca, quita fondos, convierte dibujos en líneas y haz stickers de WhatsApp en un par de toques.</p>
+      <div class="botones">
+        <a class="boton principal" href="https://github.com/dantendan/calco-studio/releases/latest">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
+          Descargar APK
+        </a>
+        <a class="boton secundario" href="https://github.com/dantendan/calco-studio">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 2.9.8.1-.6.3-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10 10 0 0 0 12 2Z"/></svg>
+          Ver el código
+        </a>
+      </div>
+      <div class="sellos">
+        <span class="sello">Gratis</span><span class="sello">Sin anuncios</span><span class="sello">Sin cuenta</span><span class="sello">Sin internet</span><span class="sello">Código abierto</span>
+      </div>
+    </div>
+    <div class="escena" aria-hidden="true">
+      <div class="movil m1"><img src="img/lienzo.webp" alt=""></div>
+      <div class="movil m2"><img src="img/lineas.webp" alt=""></div>
+      <img class="punto" src="img/punto_idle.webp" alt="">
+    </div>
+  </div>
+</header>
+
+<section id="funciones" class="alterna">
+  <div class="envoltura">
+    <div class="cabeza aparece">
+      <h2>Todo lo que hace</h2>
+      <p>Pocas herramientas, bien pensadas, sin menús infinitos.</p>
+    </div>
+    <div class="rejilla">
+      <div class="tarjeta aparece">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></div>
+        <h3>Mesa de luz</h3>
+        <p>Brillo al máximo, pantalla siempre encendida y tacto bloqueado para que el folio no mueva nada.</p>
+      </div>
+      <div class="tarjeta aparece">
+        <div class="ico n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg></div>
+        <h3>Capas</h3>
+        <p>Hasta 8 imágenes: muévelas, escálalas, cambia su orden y su opacidad, gíralas, espéjalas o fúndelas.</p>
+      </div>
+      <div class="tarjeta aparece">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4V2M15 16v-2M8 9h2M20 9h2M17.8 11.8 19 13M17.8 6.2 19 5M3 21l9-9M12.2 6.2 11 5"/></svg></div>
+        <h3>Quitar el fondo</h3>
+        <p>Automático en dibujos sobre papel y fondos lisos, con varita mágica para retocar lo que haga falta.</p>
+      </div>
+      <div class="tarjeta aparece">
+        <div class="ico n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></div>
+        <h3>Sólo líneas</h3>
+        <p>Convierte cualquier dibujo en líneas limpias de alto contraste, perfectas para calcar.</p>
+      </div>
+      <div class="tarjeta aparece">
+        <div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h6l8-8V7a4 4 0 0 0-4-4h-3"/><path d="M13 21v-4a4 4 0 0 1 4-4h4"/><circle cx="9" cy="10" r="1"/><circle cx="15" cy="10" r="1"/></svg></div>
+        <h3>Stickers de WhatsApp</h3>
+        <p>Recorta el dibujo, lo deja en 512×512 y lo añade a tu paquete de stickers de Calco Studio.</p>
+      </div>
+      <div class="tarjeta aparece">
+        <div class="ico n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div>
+        <h3>Exporta como quieras</h3>
+        <p>PNG con fondo, PNG transparente o JPG, directamente a tu galería. También abre imágenes desde «Compartir».</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="mesa">
+  <div class="envoltura mesa">
+    <div class="movil aparece"><img src="img/bloqueo.webp" alt="Pantalla bloqueada de Calco Studio con el aviso para salir con las teclas de volumen"></div>
+    <div class="aparece">
+      <h2>Tu móvil, convertido en mesa de luz</h2>
+      <p style="color:var(--suave)">Calca dibujos, letras o fotos sobre papel normal, sin comprar nada.</p>
+      <ol class="pasos">
+        <li><b>Abre una imagen</b><span>Desde la galería o con «Compartir» desde cualquier app.</span></li>
+        <li><b>Déjala lista</b><span>Quita el fondo, pásala a líneas y elige fondo blanco o negro.</span></li>
+        <li><b>Pon el folio y pulsa Bloquear</b><span>La interfaz desaparece y el tacto se desactiva.</span></li>
+        <li><b>Para salir</b><span>Pulsa a la vez <kbd>VOL +</kbd> y <kbd>VOL −</kbd>.</span></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section class="alterna">
+  <div class="envoltura">
+    <div class="cabeza aparece">
+      <h2>Así se ve</h2>
+      <p>Capturas reales de la versión actual.</p>
+    </div>
+    <div class="galeria">
+      <figure class="aparece"><div class="movil"><img src="img/lienzo.webp" alt="Punto en el lienzo con el fondo de papel ya quitado"></div><figcaption>Fondo de papel quitado</figcaption></figure>
+      <figure class="aparece"><div class="movil"><img src="img/ajustes.webp" alt="Panel de ajustes con fondo negro y sólo líneas"></div><figcaption>Ajustes de la capa</figcaption></figure>
+      <figure class="aparece"><div class="movil"><img src="img/lineas.webp" alt="Punto convertido en líneas blancas sobre negro"></div><figcaption>Sólo líneas, listo para calcar</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="envoltura sticker">
+    <div class="cuadros aparece"><img src="img/sticker.webp" alt="Punto guiñando un ojo, recortado sin fondo"></div>
+    <div class="aparece">
+      <h2>De foto a sticker</h2>
+      <p style="color:var(--suave)">Calco Studio quita el fondo, recorta justo al dibujo, lo deja en WebP de 512×512 con transparencia y abre WhatsApp para añadirlo a tu paquete. Esta imagen ha salido así de la app.</p>
+      <span class="burbuja">😉 ¡Nuevo sticker añadido!</span>
+    </div>
+  </div>
+</section>
+
+<section id="instalar" class="alterna">
+  <div class="envoltura">
+    <div class="cabeza aparece">
+      <h2>Instalar</h2>
+      <p>Funciona en Android 8.0 o superior.</p>
+    </div>
+    <div class="instalar">
+      <div class="tarjeta aparece"><h3>Descarga</h3><p>Baja la última <code>CalcoStudio-*.apk</code> desde <a href="https://github.com/dantendan/calco-studio/releases/latest">Releases</a>.</p></div>
+      <div class="tarjeta aparece"><h3>Permite el origen</h3><p>Ábrela. Si Android lo pide, permite instalar apps desde tu navegador o tu gestor de archivos.</p></div>
+      <div class="tarjeta aparece"><h3>¡A crear!</h3><p>Las versiones nuevas se instalan encima sin perder nada: siempre van firmadas con la misma clave.</p></div>
+    </div>
+    <p class="nota aparece">🔒 Calco Studio <b>no tiene permiso de internet</b>. Tus imágenes nunca salen del móvil salvo que tú las compartas.</p>
+  </div>
+</section>
+
+<section>
+  <div class="envoltura mascota">
+    <img class="aparece" src="img/punto_emocion.webp" alt="Punto con ojos de estrella" style="width:220px;margin:auto;filter:drop-shadow(0 0 30px rgba(46,196,182,.5))">
+    <div class="aparece">
+      <h2>Te presento a Punto</h2>
+      <p style="color:var(--suave)">Punto es un pequeño espíritu de luz con un cristal de punto de guardado. Ilumina tu mesa de luz, te acompaña en el icono y pronto te echará una mano dentro de la app.</p>
+      <div class="caras">
+        <img src="img/punto_idle.webp" alt="Punto contento">
+        <img src="img/punto_sorpresa.webp" alt="Punto sorprendido">
+        <img src="img/punto_pensativo.webp" alt="Punto pensativo">
+        <img src="img/punto_picaro.webp" alt="Punto guiñando un ojo">
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="alterna">
+  <div class="envoltura">
+    <div class="cabeza aparece">
+      <h2>Lo que viene</h2>
+      <p>Calco Studio crece por versiones pequeñas.</p>
+    </div>
+    <div class="ruta">
+      <div class="aparece"><span class="ver">1.2</span><span>Nombre nuevo, icono con Punto, firma propia y página web.</span></div>
+      <div class="aparece"><span class="ver prox">1.3</span><span>Deshacer y rehacer para todo, tocar una capa para moverla, barra de herramientas que cambia según lo seleccionado e iconos propios.</span></div>
+      <div class="aparece"><span class="ver prox">1.4</span><span>Texto y memes, contorno y sombra para stickers, elegir emojis y varios paquetes.</span></div>
+      <div class="aparece"><span class="ver prox">1.5</span><span>Collages y <b>modo automático</b>: Calco Studio te propone marcos, rejillas y plantillas. Rejilla configurable y calcar a tamaño real.</span></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <img src="img/punto_picaro.webp" alt="">
+  <p>Calco Studio · código con licencia <a href="https://github.com/dantendan/calco-studio/blob/main/LICENSE">MIT</a> · Punto © dantendan, todos los derechos reservados · fuente Lilita One (SIL OFL)</p>
+</footer>
+
+<script>
+  const obs = new IntersectionObserver((entradas) => {
+    for (const e of entradas) if (e.isIntersecting) { e.target.classList.add('visto'); obs.unobserve(e.target); }
+  }, { threshold: 0.12 });
+  document.querySelectorAll('.aparece').forEach((el) => obs.observe(el));
+</script>
+</body>
+</html>

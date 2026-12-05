@@ -36,6 +36,9 @@ public final class BarraInferior {
         scroll = new HorizontalScrollView(c);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setFillViewport(true);
+        // Si hay más herramientas a un lado, se funden con un degradado en vez de cortarse.
+        scroll.setHorizontalFadingEdgeEnabled(true);
+        scroll.setFadingEdgeLength(Tema.dp(c, 48));
         fila = new LinearLayout(c);
         fila.setOrientation(LinearLayout.HORIZONTAL);
         fila.setGravity(Gravity.CENTER);
@@ -47,7 +50,7 @@ public final class BarraInferior {
     }
 
     public void actualizar(Editor ed) {
-        int nuevo = ed.vacio() ? 0 : ed.seleccionada() == null ? 1 : 2;
+        int nuevo = ed.vacio() ? 0 : ed.seleccionada() == null ? 1 : ed.seleccionada().esTexto() ? 3 : 2;
         if (nuevo != modo) {
             modo = nuevo;
             construir();
@@ -63,13 +66,18 @@ public final class BarraInferior {
         fila.removeAllViews();
         rejilla = null;
         Editor ed = a.editor();
-        if (modo == 2) {
+        if (modo == 2 || modo == 3) {
             add(R.drawable.ic_listo, "Listo", () -> ed.seleccionar(-1));
-            add(R.drawable.ic_recortar, "Recortar", () -> a.abrirHoja(new HojaRecorte(a)));
-            add(R.drawable.ic_lineas, "Líneas", () -> a.abrirHoja(new HojaLineas(a)));
+            if (modo == 3) {
+                add(R.drawable.ic_editar, "Editar", () -> a.editarTexto(false));
+            } else {
+                add(R.drawable.ic_recortar, "Quitar fondo", () -> a.abrirHoja(new HojaRecorte(a)));
+                add(R.drawable.ic_contorno, "Contorno", () -> a.abrirHoja(new HojaContorno(a)));
+                add(R.drawable.ic_lineas, "Líneas", () -> a.abrirHoja(new HojaLineas(a)));
+            }
             add(R.drawable.ic_opacidad, "Opacidad", () -> a.abrirHoja(new HojaOpacidad(a)));
             add(R.drawable.ic_girar, "Girar", ed::girarSeleccionada);
-            add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
+            if (modo == 2) add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
             add(R.drawable.ic_duplicar, "Duplicar", () -> {
                 if (!ed.duplicarSeleccionada()) a.aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
             });
@@ -79,13 +87,18 @@ public final class BarraInferior {
                 a.aviso("Capa borrada", "DESHACER", a::deshacer);
             });
         } else {
-            add(R.drawable.ic_anadir_imagen, modo == 0 ? "Abrir" : "Añadir", a::abrirImagen);
-            if (modo == 1) {
-                add(R.drawable.ic_fondo, "Fondo", () -> a.abrirHoja(new HojaFondo(a)));
-                add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColor(a)));
-                rejilla = add(R.drawable.ic_rejilla, "Rejilla", a::alternarRejilla);
-                add(R.drawable.ic_encajar, "Encajar", () -> a.lienzo().fit());
+            if (modo == 0) {
+                add(R.drawable.ic_anadir_imagen, "Abrir", a::abrirImagen);
+                return;
             }
+            add(R.drawable.ic_mas, "Añadir", a::mostrarAnadir);
+            add(R.drawable.ic_texto, "Texto", () -> HojaAnadir.nuevoTexto(a));
+            add(R.drawable.ic_meme, "Meme", () -> a.abrirHoja(new HojaMeme(a)));
+            add(R.drawable.ic_lienzo, "Lienzo", () -> a.abrirHoja(new HojaLienzo(a)));
+            add(R.drawable.ic_fondo, "Fondo", () -> a.abrirHoja(new HojaFondo(a)));
+            add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColor(a)));
+            rejilla = add(R.drawable.ic_rejilla, "Rejilla", a::alternarRejilla);
+            add(R.drawable.ic_encajar, "Encajar", () -> a.lienzo().fit());
         }
     }
 

@@ -2,6 +2,10 @@ package io.github.dantendan.calco.ui;
 
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
+import android.widget.Switch;
+
+import java.util.ArrayList;
+import java.util.List;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -35,6 +39,17 @@ public final class HojaExportar extends Hoja {
     private final TextView[] fichas = new TextView[4];
     private final TextView descripcion;
     private final LinearLayout filaWhatsApp;
+    private final LinearLayout seccionSticker;
+    private final Switch contorno;
+    private final LinearLayout filaEmojis;
+    private final TextView elegidos;
+    private final TextView paquete;
+    private final LinearLayout avisoFondo;
+    private final List<String> emojis = new ArrayList<>();
+    private String paqueteId;
+    private LinearLayout botonWhatsApp;
+    private boolean creando;
+    private boolean cerrada;
     private final LinearLayout guardarPrincipal;
     private final LinearLayout guardarSecundario;
     private Bitmap previa;
@@ -89,9 +104,64 @@ public final class HojaExportar extends Hoja {
         descripcion.setPadding(0, dp(10), 0, 0);
         contenido.addView(descripcion);
 
+        // --- Sticker: fondo, contorno, emojis y paquete ---
+        seccionSticker = new LinearLayout(c);
+        seccionSticker.setOrientation(LinearLayout.VERTICAL);
+        contenido.addView(seccionSticker);
+
+        avisoFondo = new LinearLayout(c);
+        avisoFondo.setOrientation(LinearLayout.HORIZONTAL);
+        avisoFondo.setBaselineAligned(false);
+        avisoFondo.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        avisoFondo.setPadding(dp(12), dp(6), dp(6), dp(6));
+        avisoFondo.setBackground(Tema.redondo(0x22FF8A3D, dp(14), 0x66FF8A3D, dp(1)));
+        TextView af = Tema.texto(c, "La imagen conserva su fondo.", 13.5f, Tema.TEXTO);
+        avisoFondo.addView(af, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        avisoFondo.addView(Tema.botonSecundario(c, R.drawable.ic_recortar, "Quitar fondo",
+                () -> ed().quitarFondoVisibles()));
+        LinearLayout.LayoutParams aflp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        aflp.topMargin = dp(10);
+        seccionSticker.addView(avisoFondo, aflp);
+
+        contorno = Tema.interruptor(c, "Contorno blanco");
+        contorno.setChecked(prefs.getBoolean("stickerContorno", true));
+        contorno.setOnCheckedChangeListener((b, si) -> {
+            prefs.edit().putBoolean("stickerContorno", si).apply();
+            actualizarPrevia();
+        });
+        seccionSticker.addView(contorno);
+
+        elegidos = Tema.seccion(c, "");
+        seccionSticker.addView(elegidos);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setHorizontalFadingEdgeEnabled(true);
+        hs.setFadingEdgeLength(dp(32));
+        filaEmojis = new LinearLayout(c);
+        filaEmojis.setOrientation(LinearLayout.HORIZONTAL);
+        hs.addView(filaEmojis);
+        seccionSticker.addView(hs);
+        for (String e : prefs.getString("stickerEmojis", "😀").split(" ")) {
+            if (!e.isEmpty() && emojis.size() < 3) emojis.add(e);
+        }
+
+        seccionSticker.addView(Tema.seccion(c, "Paquete de stickers"));
+        LinearLayout fp = new LinearLayout(c);
+        fp.setOrientation(LinearLayout.HORIZONTAL);
+        fp.setBaselineAligned(false);
+        fp.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        paquete = Tema.ficha(c, "", this::elegirPaquete);
+        paquete.setSingleLine(true);
+        paquete.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        fp.addView(paquete, peso(1f, dp(8)));
+        fp.addView(Tema.botonSecundario(c, R.drawable.ic_sticker, "Mis stickers", a::mostrarStickers));
+        seccionSticker.addView(fp);
+        paqueteId = prefs.getString("paquete", null);
+
         filaWhatsApp = fila();
-        filaWhatsApp.addView(Tema.botonPrincipal(c, R.drawable.ic_sticker, "Añadir a WhatsApp",
-                this::anadirWhatsApp), peso(1f, 0));
+        botonWhatsApp = Tema.botonPrincipal(c, R.drawable.ic_sticker, "Añadir a WhatsApp", this::anadirWhatsApp);
+        filaWhatsApp.addView(botonWhatsApp, peso(1f, 0));
 
         LinearLayout acciones = fila();
         guardarPrincipal = Tema.botonPrincipal(c, R.drawable.ic_guardar, "Guardar", this::guardar);
@@ -108,6 +178,12 @@ public final class HojaExportar extends Hoja {
         descripcion.setText(textoDescripcion());
         boolean sticker = formato == Exportador.STICKER;
         filaWhatsApp.setVisibility(sticker ? View.VISIBLE : View.GONE);
+        seccionSticker.setVisibility(sticker ? View.VISIBLE : View.GONE);
+        if (sticker) {
+            avisoFondo.setVisibility(ed().hayFondoSinQuitar() ? View.VISIBLE : View.GONE);
+            pintarEmojis();
+            pintarPaquete();
+        }
         // Con Sticker el botón principal es «Añadir a WhatsApp» y «Guardar» pasa a secundario.
         guardarPrincipal.setVisibility(sticker ? View.GONE : View.VISIBLE);
         guardarSecundario.setVisibility(sticker ? View.VISIBLE : View.GONE);
@@ -125,13 +201,13 @@ public final class HojaExportar extends Hoja {
         formato = f;
         prefs.edit().putInt("formato", f).apply();
         if (f == Exportador.STICKER) {
-            a.pista("sticker", "Los stickers se añaden al paquete «Calco» de WhatsApp");
+            a.pista("sticker14", "Elige 1 a 3 emojis y el paquete; WhatsApp pide al menos 3 stickers por paquete");
         }
         sincronizar();
     }
 
     private void actualizarPrevia() {
-        Bitmap full = Exportador.render(a.lienzo(), formato);
+        Bitmap full = Exportador.render(a.lienzo(), formato, contorno.isChecked());
         Bitmap vieja = previa;
         previa = null;
         if (full != null) {
@@ -158,7 +234,7 @@ public final class HojaExportar extends Hoja {
     }
 
     private Bitmap generar() {
-        Bitmap b = Exportador.render(a.lienzo(), formato);
+        Bitmap b = Exportador.render(a.lienzo(), formato, contorno.isChecked());
         if (b == null) a.aviso(formato == Exportador.STICKER ? "El dibujo está vacío" : "No hay nada visible", null, null);
         return b;
     }
@@ -176,23 +252,162 @@ public final class HojaExportar extends Hoja {
         if (error != null) a.aviso(error, null, null);
     }
 
-    private void anadirWhatsApp() {
-        Bitmap composite = a.lienzo().renderComposite(false, true, false);
-        if (composite == null) return;
-        try {
-            StickerManager.addSticker(c, composite);
-            if (!StickerManager.openWhatsApp(a.actividad())) {
-                a.aviso("Guardado en el paquete «Calco», pero WhatsApp no está instalado", null, null);
+    // ------------------------------------------------------------------
+    // Sticker
+    // ------------------------------------------------------------------
+
+    private void pintarEmojis() {
+        filaEmojis.removeAllViews();
+        List<String> opciones = new ArrayList<>();
+        for (String e : Emojis.SUGERIDOS) opciones.add(e);
+        for (String e : emojis) if (!opciones.contains(e)) opciones.add(0, e);
+        for (String e : opciones) {
+            TextView t = Tema.ficha(c, e, () -> alternarEmoji(e));
+            t.setTextSize(20f);
+            t.setContentDescription("Emoji " + e);
+            Tema.marcarFicha(c, t, emojis.contains(e));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), dp(46));
+            lp.rightMargin = dp(6);
+            filaEmojis.addView(t, lp);
+        }
+        TextView mas = Tema.ficha(c, "Más…", () -> Dialogos.elegirEmoji(c, e -> {
+            if (!emojis.contains(e)) alternarEmoji(e);
+        }));
+        filaEmojis.addView(mas, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
+        elegidos.setText("Emojis del sticker (1 a 3): " + (emojis.isEmpty() ? "elige al menos uno" : String.join(" ", emojis)));
+    }
+
+    private void alternarEmoji(String e) {
+        if (emojis.contains(e)) {
+            emojis.remove(e);
+        } else {
+            if (emojis.size() >= 3) emojis.remove(0);
+            emojis.add(e);
+        }
+        prefs.edit().putString("stickerEmojis", String.join(" ", emojis)).apply();
+        pintarEmojis();
+    }
+
+    private StickerManager.Paquete paqueteActual() {
+        List<StickerManager.Paquete> ps = StickerManager.paquetes(c);
+        for (StickerManager.Paquete p : ps) if (p.id.equals(paqueteId)) return p;
+        return ps.isEmpty() ? null : ps.get(ps.size() - 1);
+    }
+
+    private void pintarPaquete() {
+        StickerManager.Paquete p = paqueteActual();
+        paquete.setText(p == null ? "Nuevo: «Mis stickers» ▾"
+                : "«" + p.nombre + "» · " + p.propios.size() + "/" + StickerManager.MAX_STICKERS + " ▾");
+        paquete.setContentDescription("Paquete de destino: " + (p == null ? "nuevo" : p.nombre));
+    }
+
+    private void elegirPaquete() {
+        List<StickerManager.Paquete> ps = StickerManager.paquetes(c);
+        String[] ops = new String[ps.size() + 1];
+        for (int i = 0; i < ps.size(); i++) {
+            ops[i] = ps.get(i).nombre + " (" + ps.get(i).propios.size() + "/" + StickerManager.MAX_STICKERS + ")";
+        }
+        ops[ps.size()] = "＋ Nuevo paquete…";
+        Dialogos.elegir(c, "Guardar en el paquete", ops, i -> {
+            if (i < ps.size()) {
+                usarPaquete(ps.get(i).id);
+            } else {
+                nuevoPaquete(ps.size());
             }
-        } catch (Exception e) {
-            a.aviso("No se pudo crear el sticker: " + e.getMessage(), null, null);
-        } finally {
-            composite.recycle();
+        });
+    }
+
+    private void nuevoPaquete(int n) {
+        if (n >= StickerManager.MAX_PAQUETES) {
+            a.aviso("Máximo " + StickerManager.MAX_PAQUETES + " paquetes. Borra alguno en «Mis stickers».", null, null);
+            return;
+        }
+        Dialogos.pedirTexto(c, "Nuevo paquete", n == 0 ? "Mis stickers" : "Mis stickers " + (n + 1), "Crear", nombre -> {
+            try {
+                String id = StickerManager.crear(c, nombre);
+                if (id != null) usarPaquete(id);
+            } catch (Exception e) {
+                a.aviso("No se pudo crear el paquete", null, null);
+            }
+        });
+    }
+
+    private void usarPaquete(String id) {
+        paqueteId = id;
+        prefs.edit().putString("paquete", id).apply();
+        pintarPaquete();
+    }
+
+    private void anadirWhatsApp() {
+        if (creando) return;
+        if (emojis.isEmpty()) {
+            a.aviso("Elige al menos un emoji para el sticker", null, null);
+            return;
+        }
+        StickerManager.Paquete p = paqueteActual();
+        final String idElegido = p != null ? p.id : null;
+        final boolean conContorno = contorno.isChecked();
+        final String[] ems = emojis.toArray(new String[0]);
+        // El dibujo se compone aquí (lee las capas); lo pesado va a un hilo aparte.
+        final Bitmap composite;
+        try {
+            composite = a.lienzo().renderComposite(false, true, false);
+        } catch (OutOfMemoryError e) {
+            a.aviso("No hay memoria para crear el sticker. Prueba con menos capas.", null, null);
+            return;
+        }
+        if (composite == null) return;
+        ponerCreando(true);
+        new Thread(() -> {
+            String error = null;
+            String id = idElegido;
+            StickerManager.Paquete hecho = null;
+            try {
+                if (id == null) id = StickerManager.crear(c, "Mis stickers");
+                if (id == null) {
+                    error = "No se pudo crear el paquete";
+                } else {
+                    StickerManager.anadir(c, id, composite, ems, conContorno);
+                    hecho = StickerManager.paquete(c, id);
+                }
+            } catch (OutOfMemoryError e) {
+                error = "No hay memoria para crear el sticker";
+            } catch (Throwable e) {
+                error = "No se pudo crear el sticker: " + e.getMessage();
+            } finally {
+                composite.recycle();
+            }
+            final String err = error;
+            final String idFinal = id;
+            final StickerManager.Paquete listo = hecho;
+            a.actividad().runOnUiThread(() -> {
+                ponerCreando(false);
+                if (err != null) {
+                    a.aviso(err, null, null);
+                    return;
+                }
+                if (!cerrada) usarPaquete(idFinal);
+                else prefs.edit().putString("paquete", idFinal).apply();
+                if (listo == null || !StickerManager.abrirWhatsApp(a.actividad(), listo)) {
+                    a.aviso("Guardado en «" + (listo == null ? "Mis stickers" : listo.nombre)
+                            + "». WhatsApp no está instalado", null, null);
+                }
+            });
+        }, "calco-sticker").start();
+    }
+
+    private void ponerCreando(boolean si) {
+        creando = si;
+        Tema.habilitar(botonWhatsApp, !si);
+        for (int i = 0; i < botonWhatsApp.getChildCount(); i++) {
+            View v = botonWhatsApp.getChildAt(i);
+            if (v instanceof TextView) ((TextView) v).setText(si ? "Creando sticker…" : "Añadir a WhatsApp");
         }
     }
 
     @Override
     public void alCerrar() {
+        cerrada = true;
         vistaPrevia.setImageDrawable(null);
         if (previa != null) {
             previa.recycle();

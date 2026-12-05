@@ -8,20 +8,42 @@ import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
+import android.text.TextUtils;
 
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.util.List;
 
 /**
- * ContentProvider que WhatsApp consulta para importar el paquete de stickers.
- * Debe estar exportado y con la autoridad "<applicationId>.stickercontentprovider".
+ * ContentProvider que WhatsApp consulta para importar los paquetes de
+ * stickers, con el contrato del ejemplo oficial de WhatsApp:
+ *
+ *   metadata                     una fila por paquete publicable
+ *   metadata/&lt;id&gt;               la fila de un paquete
+ *   stickers/&lt;id&gt;               una fila por sticker (fichero, emojis, texto)
+ *   stickers_asset/&lt;id&gt;/&lt;fich&gt;  el webp de un sticker o el icono tray.png
+ *
+ * Solo lectura. Identificadores y nombres de fichero se validan con listas
+ * cerradas y los ficheros se comprueban por su ruta canónica.
  */
 public class StickerContentProvider extends ContentProvider {
 
-    private static final String METADATA = "metadata";
-    private static final String STICKERS = "stickers";
-    private static final String STICKERS_ASSET = "stickers_asset";
+    static final String METADATA = "metadata";
+    static final String STICKERS = "stickers";
+    static final String STICKERS_ASSET = "stickers_asset";
+
+    private static final String[] COLUMNAS_PAQUETE = {
+            "sticker_pack_identifier", "sticker_pack_name", "sticker_pack_publisher",
+            "sticker_pack_icon", "android_play_store_link", "ios_app_download_link",
+            "sticker_pack_publisher_email", "sticker_pack_publisher_website",
+            "sticker_pack_privacy_policy_website", "sticker_pack_license_agreement_website",
+            "image_data_version", "whatsapp_will_not_cache_stickers", "animated_sticker_pack"
+    };
+    private static final String[] COLUMNAS_STICKER = {
+            "sticker_file_name", "sticker_emoji", "sticker_accessibility_text"
+    };
+
+    private static final String WEB = "https://dantendan.github.io/calco-studio/";
 
     @Override
     public boolean onCreate() {
@@ -33,71 +55,83 @@ public class StickerContentProvider extends ContentProvider {
                         String[] selectionArgs, String sortOrder) {
         Context context = getContext();
         if (context == null) return null;
-
-        List<String> segments = uri.getPathSegments();
-        String json = null;
-        if (segments.size() == 1 && METADATA.equals(segments.get(0))) {
-            json = StickerManager.metadataJson(context);
-        } else if (segments.size() == 2 && METADATA.equals(segments.get(0))
-                && StickerManager.PACK_ID.equals(segments.get(1))) {
-            json = StickerManager.packJson(context);
+        List<String> seg = uri.getPathSegments();
+        if (seg.size() == 1 && METADATA.equals(seg.get(0))) {
+            MatrixCursor c = new MatrixCursor(COLUMNAS_PAQUETE);
+            for (StickerManager.Paquete p : StickerManager.paquetes(context)) {
+                if (p.publicable()) fila(c, p);
+            }
+            return c;
         }
-        if (json == null) return null;
-
-        MatrixCursor cursor = new MatrixCursor(new String[]{"sticker_pack"});
-        cursor.addRow(new Object[]{json});
-        return cursor;
-    }
-
-    @Override
-    public String getType(Uri uri) {
-        List<String> segments = uri.getPathSegments();
-        if (!segments.isEmpty() && METADATA.equals(segments.get(0))) {
-            return "application/json";
+        if (seg.size() == 2 && METADATA.equals(seg.get(0))) {
+            StickerManager.Paquete p = StickerManager.paquete(context, seg.get(1));
+            MatrixCursor c = new MatrixCursor(COLUMNAS_PAQUETE);
+            if (p != null && p.publicable()) fila(c, p);
+            return c;
         }
-        if (!segments.isEmpty() && (STICKERS.equals(segments.get(0))
-                || STICKERS_ASSET.equals(segments.get(0)))) {
-            return "image/webp";
+        if (seg.size() == 2 && STICKERS.equals(seg.get(0))) {
+            StickerManager.Paquete p = StickerManager.paquete(context, seg.get(1));
+            MatrixCursor c = new MatrixCursor(COLUMNAS_STICKER);
+            if (p != null && p.publicable()) {
+                for (StickerManager.Sticker s : p.servidos()) {
+                    c.addRow(new Object[]{s.fichero, TextUtils.join(",", s.emojis), s.texto});
+                }
+            }
+            return c;
         }
         return null;
     }
 
+    private static void fila(MatrixCursor c, StickerManager.Paquete p) {
+        c.addRow(new Object[]{
+                p.id, p.nombre, "Partida Guardada", StickerManager.icono(), "", "",
+                "partida1guardada@gmail.com", WEB, WEB, WEB,
+                String.valueOf(p.version), 0, 0
+        });
+    }
+
+    @Override
+    public String getType(Uri uri) {
+        Context context = getContext();
+        String auth = context == null ? "" : StickerManager.authority(context);
+        List<String> seg = uri.getPathSegments();
+        if (seg.isEmpty()) return null;
+        switch (seg.get(0)) {
+            case METADATA:
+                return (seg.size() == 1 ? "vnd.android.cursor.dir/vnd." : "vnd.android.cursor.item/vnd.")
+                        + auth + "." + METADATA;
+            case STICKERS:
+                return "vnd.android.cursor.dir/vnd." + auth + "." + STICKERS;
+            case STICKERS_ASSET:
+                return seg.get(seg.size() - 1).endsWith(".png") ? "image/png" : "image/webp";
+            default:
+                return null;
+        }
+    }
+
     @Override
     public AssetFileDescriptor openAssetFile(Uri uri, String mode) throws FileNotFoundException {
-        File file = resolveFile(uri);
+        File file = resolver(uri, mode);
         ParcelFileDescriptor pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
         return new AssetFileDescriptor(pfd, 0, file.length());
     }
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        File file = resolveFile(uri);
-        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(resolver(uri, mode), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
-    private File resolveFile(Uri uri) throws FileNotFoundException {
+    private File resolver(Uri uri, String mode) throws FileNotFoundException {
         Context context = getContext();
         if (context == null) throw new FileNotFoundException("sin contexto");
-        List<String> segments = uri.getPathSegments();
-        if (segments.size() != 3) throw new FileNotFoundException(uri.toString());
-        String kind = segments.get(0);
-        String pack = segments.get(1);
-        String name = segments.get(2);
-        if (!(STICKERS.equals(kind) || STICKERS_ASSET.equals(kind))
-                || !StickerManager.PACK_ID.equals(pack)
-                || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]*") || name.endsWith(".tmp")) {
+        if (mode != null && !"r".equals(mode)) throw new FileNotFoundException("solo lectura");
+        List<String> seg = uri.getPathSegments();
+        if (seg.size() != 3 || !STICKERS_ASSET.equals(seg.get(0))) {
             throw new FileNotFoundException(uri.toString());
         }
-        File file = StickerManager.stickerFile(context, name);
-        try {
-            String dir = StickerManager.stickerDir(context).getCanonicalPath() + File.separator;
-            if (!file.getCanonicalPath().startsWith(dir) || !file.isFile()) {
-                throw new FileNotFoundException(uri.toString());
-            }
-        } catch (java.io.IOException e) {
-            throw new FileNotFoundException(uri.toString());
-        }
-        return file;
+        File f = StickerManager.ficheroServible(context, seg.get(1), seg.get(2));
+        if (f == null) throw new FileNotFoundException(uri.toString());
+        return f;
     }
 
     @Override

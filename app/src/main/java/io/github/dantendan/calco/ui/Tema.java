@@ -10,6 +10,7 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
@@ -295,6 +296,89 @@ public final class Tema {
         p.setShader(new BitmapShader(((BitmapDrawable) d).getBitmap(),
                 Shader.TileMode.REPEAT, Shader.TileMode.REPEAT));
         return p;
+    }
+
+    /** Paleta de colores para texto, contornos y cajas (blanco y negro primero). */
+    public static final int[] PALETA = {0xFFFFFFFF, 0xFF000000, 0xFFFF3B30, 0xFFFF8A3D, 0xFFFFCC00,
+            0xFF34C759, 0xFF2EC4B6, 0xFF2D7FF9, 0xFF8E5CF7, 0xFFFF5FA2, 0xFF8B5A2B, 0xFF7A7A80};
+    public static final String[] NOMBRES_PALETA = {"Blanco", "Negro", "Rojo", "Naranja", "Amarillo",
+            "Verde", "Turquesa", "Azul", "Morado", "Rosa", "Marrón", "Gris"};
+
+    /** Fila desplazable de muestras de color; marca la elegida. */
+    public static final class Muestras {
+        public final android.widget.HorizontalScrollView vista;
+        private final LinearLayout fila;
+        private final int[] colores;
+        private final Context c;
+
+        public Muestras(Context c, int[] colores, String[] nombres, java.util.function.IntConsumer alElegir) {
+            this.c = c;
+            this.colores = colores;
+            vista = new android.widget.HorizontalScrollView(c);
+            vista.setHorizontalScrollBarEnabled(false);
+            vista.setHorizontalFadingEdgeEnabled(true);
+            vista.setFadingEdgeLength(dp(c, 32));
+            fila = new LinearLayout(c);
+            fila.setOrientation(LinearLayout.HORIZONTAL);
+            fila.setPadding(0, dp(c, 6), 0, dp(c, 6));
+            for (int i = 0; i < colores.length; i++) {
+                final int color = colores[i];
+                View m = new View(c);
+                m.setContentDescription(nombres != null && i < nombres.length ? nombres[i] : "Color");
+                m.setOnClickListener(v -> alElegir.accept(color));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 40), dp(c, 40));
+                lp.rightMargin = dp(c, 8);
+                fila.addView(m, lp);
+            }
+            vista.addView(fila);
+            marcar(0x00000001);
+        }
+
+        public void marcar(int elegido) {
+            for (int i = 0; i < colores.length; i++) {
+                GradientDrawable g = new GradientDrawable();
+                g.setShape(GradientDrawable.OVAL);
+                g.setColor(colores[i]);
+                boolean si = colores[i] == elegido;
+                boolean parecido = Math.abs(Color.red(colores[i]) - Color.red(TURQUESA)) < 40
+                        && Math.abs(Color.green(colores[i]) - Color.green(TURQUESA)) < 40
+                        && Math.abs(Color.blue(colores[i]) - Color.blue(TURQUESA)) < 40;
+                g.setStroke(dp(c, si ? 3.5f : 1.5f), si ? (parecido ? CREMA : TURQUESA) : 0x66FFFFFF);
+                View m = fila.getChildAt(i);
+                m.setBackground(g);
+                m.setSelected(si);
+            }
+        }
+    }
+
+    /** Fila de fichas a partes iguales; devuelve las fichas creadas. */
+    public static TextView[] filaFichas(Context c, LinearLayout padre, String[] textos,
+                                        java.util.function.IntConsumer alElegir) {
+        LinearLayout f = new LinearLayout(c);
+        f.setOrientation(LinearLayout.HORIZONTAL);
+        f.setBaselineAligned(false);
+        f.setPadding(0, dp(c, 8), 0, 0);
+        TextView[] out = new TextView[textos.length];
+        for (int i = 0; i < textos.length; i++) {
+            final int k = i;
+            out[i] = ficha(c, textos[i], () -> alElegir.accept(k));
+            out[i].setSingleLine(true);
+            out[i].setPadding(dp(c, 4), 0, dp(c, 4), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(c, 46), 1f);
+            if (i < textos.length - 1) lp.rightMargin = dp(c, 8);
+            f.addView(out[i], lp);
+        }
+        padre.addView(f, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return out;
+    }
+
+    /** Etiqueta de sección pequeña. */
+    public static TextView seccion(Context c, String s) {
+        TextView t = texto(c, s, 13f, SUAVE);
+        t.setTypeface(medio());
+        t.setPadding(0, dp(c, 12), 0, dp(c, 2));
+        return t;
     }
 
     public static void habilitar(View v, boolean si) {

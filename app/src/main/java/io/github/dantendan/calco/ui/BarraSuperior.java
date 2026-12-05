@@ -66,8 +66,11 @@ public final class BarraSuperior {
     }
 
     public void actualizar(Editor ed) {
+        // Con el lienzo vacío y nada que rehacer, los dos se ven igual de apagados.
         Tema.habilitar(deshacer, ed.puedeDeshacer());
         Tema.habilitar(rehacer, ed.puedeRehacer());
+        deshacer.setFocusable(ed.puedeDeshacer());
+        rehacer.setFocusable(ed.puedeRehacer());
         boolean hay = !ed.vacio();
         Tema.habilitar(capas, hay);
         Tema.habilitar(candado, hay);

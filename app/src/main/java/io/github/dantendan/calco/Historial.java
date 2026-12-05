@@ -28,9 +28,16 @@ final class Historial {
     static final class EstadoCapa {
         final Layer capa;
         final String nombre;
-        final Bitmap source;
-        final ImageEngine.ImageData data;
-        final boolean[] manual;
+        // Fuente, datos y escala solo cambian al redibujar un texto más nítido.
+        Bitmap source;
+        ImageEngine.ImageData data;
+        float escala;
+        final Texto.Estilo texto;
+        final int contorno;
+        final int contornoColor;
+        final int sombra;
+        final int sombraDist;
+        final byte[] manual;
         Bitmap display;
         ImageEngine.Clave displayKey;
         final float[] matriz = new float[9];
@@ -60,6 +67,12 @@ final class Historial {
             lineas = l.lineArt;
             umbral = l.threshold;
             plana = l.flat;
+            escala = l.escala;
+            texto = l.texto;
+            contorno = l.contorno;
+            contornoColor = l.contornoColor;
+            sombra = l.sombra;
+            sombraDist = l.sombraDist;
         }
 
         void aplicar(Layer l) {
@@ -67,13 +80,20 @@ final class Historial {
             l.source = source;
             l.data = data;
             l.manual = manual;
+            l.escala = escala;
+            l.texto = texto;
+            l.contorno = contorno;
+            l.contornoColor = contornoColor;
+            l.sombra = sombra;
+            l.sombraDist = sombraDist;
             if (display != null && !display.isRecycled()) {
                 l.display = display;
                 l.displayKey = displayKey;
             } else {
                 // Se soltó para ahorrar memoria: se queda el dibujo anterior hasta
-                // recalcularlo, salvo que ya se haya liberado (entonces, la fuente).
-                if (l.display == null || l.display.isRecycled()) l.display = source;
+                // recalcularlo, salvo que ya se haya liberado o tenga otro margen
+                // de contorno (entonces, la fuente).
+                if (l.display == null || l.display.isRecycled() || l.margen() != 0) l.display = source;
                 l.displayKey = null;
             }
             l.matrix.setValues(matriz);
@@ -88,7 +108,8 @@ final class Historial {
         }
 
         ImageEngine.Clave clave() {
-            return new ImageEngine.Clave(data, manual, quitarFondo, lineas, tolerancia, suavizado, umbral);
+            return new ImageEngine.Clave(data, manual, quitarFondo, lineas, tolerancia, suavizado, umbral,
+                    contorno, contornoColor, sombra, sombraDist, escala);
         }
 
         boolean igual(EstadoCapa o) {
@@ -97,6 +118,10 @@ final class Historial {
                     && Float.compare(tolerancia, o.tolerancia) == 0 && suavizado == o.suavizado
                     && quitarFondo == o.quitarFondo && lineas == o.lineas && umbral == o.umbral
                     && plana == o.plana && Arrays.equals(matriz, o.matriz)
+                    && Float.compare(escala, o.escala) == 0
+                    && (texto == null ? o.texto == null : texto.equals(o.texto))
+                    && contorno == o.contorno && contornoColor == o.contornoColor
+                    && sombra == o.sombra && sombraDist == o.sombraDist
                     && (nombre == null ? o.nombre == null : nombre.equals(o.nombre));
         }
     }
@@ -113,6 +138,11 @@ final class Historial {
         final int contraste;
         final int brillo;
         final boolean invertir;
+        final int baseAncho;
+        final int baseAlto;
+        final int proporcion;
+        final int margenSup;
+        final int margenInf;
 
         Instantanea(Document d, String etiqueta) {
             this.etiqueta = etiqueta;
@@ -126,13 +156,20 @@ final class Historial {
             contraste = d.contrast;
             brillo = d.brightness;
             invertir = d.invert;
+            baseAncho = d.baseW;
+            baseAlto = d.baseH;
+            proporcion = d.proporcion;
+            margenSup = d.margenSup;
+            margenInf = d.margenInf;
         }
 
         /** Igual a efectos de deshacer (la selección sola no cuenta como paso). */
         boolean igual(Instantanea o) {
             if (o == null || capas.length != o.capas.length) return false;
             if (ancho != o.ancho || alto != o.alto || fondo != o.fondo || saturacion != o.saturacion
-                    || contraste != o.contraste || brillo != o.brillo || invertir != o.invertir) {
+                    || contraste != o.contraste || brillo != o.brillo || invertir != o.invertir
+                    || baseAncho != o.baseAncho || baseAlto != o.baseAlto || proporcion != o.proporcion
+                    || margenSup != o.margenSup || margenInf != o.margenInf) {
                 return false;
             }
             for (int i = 0; i < capas.length; i++) {
@@ -224,6 +261,28 @@ final class Historial {
                 if (e.display != null && e.display != bmp) fuera.add(e.display);
                 e.display = bmp;
                 e.displayKey = clave;
+            }
+        }
+        return fuera;
+    }
+
+    /**
+     * Un texto se ha vuelto a dibujar a otra escala (mismo aspecto, más o menos
+     * nítido): se cambia en todos los pasos que tenían el dibujo viejo para que
+     * no cuente como paso nuevo. Devuelve los bitmaps sustituidos.
+     */
+    List<Bitmap> parchearFuente(Layer l, Bitmap vieja, Bitmap nueva, float escala) {
+        List<Bitmap> fuera = new ArrayList<>();
+        for (Instantanea s : pila) {
+            for (EstadoCapa e : s.capas) {
+                if (e.capa != l || e.source != vieja) continue;
+                if (e.display != null && e.display != nueva) fuera.add(e.display);
+                fuera.add(e.source);
+                e.source = nueva;
+                e.data = null;
+                e.escala = escala;
+                e.display = nueva;
+                e.displayKey = null;
             }
         }
         return fuera;

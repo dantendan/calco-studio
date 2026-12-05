@@ -40,7 +40,21 @@ public class TracingView extends View {
         void alTocarVarita(float docX, float docY);
 
         void alDesbloquear();
+
+        /** Doble toque sobre una capa de texto (para editarla). */
+        void alDobleToqueTexto(int indice);
+
+        /** Terminó un zoom o arrastre de la vista. */
+        void alTerminarVista();
+
+        /** Trazo terminado de lazo o pincel (puntos y radio en px del documento). */
+        void alTrazo(float[] puntos, float radio);
     }
+
+    public static final int SIN_HERRAMIENTA = 0;
+    public static final int VARITA = 1;
+    public static final int LAZO = 2;
+    public static final int PINCEL = 3;
 
     private static final int NADA = 0;
     private static final int VISTA = 1;
@@ -48,6 +62,7 @@ public class TracingView extends View {
     private static final int ESQUINA = 3;
     private static final int VISTA2 = 4;
     private static final int CAPA2 = 5;
+    private static final int TRAZO = 6;
 
     private static final long DESBLOQUEO_MS = 3000;
 
@@ -72,6 +87,15 @@ public class TracingView extends View {
     private boolean locked;
     private boolean grid;
     private boolean varita;
+    private int herramienta;
+    private int pincelDp = 28;
+    private int colorTrazo = 0xFFFF8A3D;
+    private final Paint trazoPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path trazoRuta = new Path();
+    private final java.util.ArrayList<Float> trazoPuntos = new java.util.ArrayList<>();
+    private boolean trazando;
+    private float cursorX = -1;
+    private float cursorY = -1;
     private int padTop;
     private int padBottom;
     private Oyente oyente;
@@ -98,6 +122,9 @@ public class TracingView extends View {
     private float centroX;
     private float centroY;
     private long ultimoToque;
+    // Imán de giro: ángulo que llevaría la capa sin imán y si ahora está pegada.
+    private float anguloLibre;
+    private boolean imanPegado;
     private float ultimoX;
     private float ultimoY;
 
@@ -210,9 +237,31 @@ public class TracingView extends View {
         invalidate();
     }
 
-    public void setVarita(boolean v) {
-        varita = v;
+    /** Herramienta de toque: varita, lazo o pincel (o ninguna). */
+    public void setHerramienta(int h) {
+        herramienta = h;
+        varita = h != SIN_HERRAMIENTA;
+        trazando = false;
+        trazoPuntos.clear();
+        trazoRuta.reset();
+        cursorX = cursorY = -1;
         invalidate();
+    }
+
+    /** Tamaño del pincel en dp (diámetro) y color del trazo que se ve al pintar. */
+    public void setPincel(int diametroDp, int color) {
+        pincelDp = diametroDp;
+        colorTrazo = color;
+        invalidate();
+    }
+
+    public int pincelDp() {
+        return pincelDp;
+    }
+
+    /** Píxeles de pantalla por píxel del documento. */
+    public float escalaVista() {
+        return getViewScale();
     }
 
     /** Zona tapada por las barras: el encaje usa solo el hueco visible. */
@@ -258,12 +307,14 @@ public class TracingView extends View {
         Canvas canvas = new Canvas(out);
         if (withBackground) canvas.drawColor(d.bgColor);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        Matrix m = new Matrix();
         for (Layer layer : d.layers) {
             if (!layer.visible || layer.display == null || layer.display.isRecycled()) continue;
             p.setColorFilter(filterFor(layer, applyAdjustments, lineColorForBg));
             p.setAlpha(layer.opacity);
             int save = canvas.save();
-            canvas.concat(layer.matrix);
+            layer.matrizDibujo(m);
+            canvas.concat(m);
             canvas.drawBitmap(layer.display, 0f, 0f, p);
             canvas.restoreToCount(save);
         }
@@ -314,7 +365,8 @@ public class TracingView extends View {
                 paint.setColorFilter(filterFor(layer, true, true));
                 paint.setAlpha(layer.opacity);
                 int save = canvas.save();
-                canvas.concat(layer.matrix);
+                layer.matrizDibujo(tmp);
+                canvas.concat(tmp);
                 canvas.drawBitmap(layer.display, 0f, 0f, paint);
                 canvas.restoreToCount(save);
             }
@@ -340,6 +392,7 @@ public class TracingView extends View {
                 canvas.drawRect(r, borde);
                 Layer sel = d.activeLayer();
                 if (marcoVisible && sel != null && sel.width() > 0) dibujarSeleccion(canvas, sel);
+                dibujarTrazo(canvas);
             }
         }
         if (locked && desbloqueando) dibujarAnillo(canvas);
@@ -360,6 +413,37 @@ public class TracingView extends View {
         for (int i = 0; i < 8; i += 2) {
             canvas.drawCircle(p[i], p[i + 1], r, asa);
             canvas.drawCircle(p[i], p[i + 1], r, asaBorde);
+        }
+    }
+
+    private void dibujarTrazo(Canvas canvas) {
+        if (herramienta == PINCEL && cursorX >= 0) {
+            trazoPaint.setStyle(Paint.Style.STROKE);
+            trazoPaint.setStrokeWidth(2f * densidad);
+            trazoPaint.setColor(0xCCFFFFFF);
+            canvas.drawCircle(cursorX, cursorY, pincelDp * densidad / 2f, trazoPaint);
+            trazoPaint.setColor(0x99000000);
+            canvas.drawCircle(cursorX, cursorY, pincelDp * densidad / 2f + 2f * densidad, trazoPaint);
+        }
+        if (!trazando || trazoRuta.isEmpty()) return;
+        trazoPaint.setStrokeCap(Paint.Cap.ROUND);
+        trazoPaint.setStrokeJoin(Paint.Join.ROUND);
+        if (herramienta == PINCEL) {
+            trazoPaint.setStyle(Paint.Style.STROKE);
+            trazoPaint.setStrokeWidth(pincelDp * densidad);
+            trazoPaint.setColor((colorTrazo & 0x00FFFFFF) | 0x80000000);
+            canvas.drawPath(trazoRuta, trazoPaint);
+        } else {
+            trazoPaint.setStyle(Paint.Style.FILL);
+            trazoPaint.setColor((colorTrazo & 0x00FFFFFF) | 0x40000000);
+            canvas.drawPath(trazoRuta, trazoPaint);
+            trazoPaint.setStyle(Paint.Style.STROKE);
+            trazoPaint.setStrokeWidth(3f * densidad);
+            trazoPaint.setColor(0x99000000);
+            canvas.drawPath(trazoRuta, trazoPaint);
+            trazoPaint.setStrokeWidth(2f * densidad);
+            trazoPaint.setColor(colorTrazo);
+            canvas.drawPath(trazoRuta, trazoPaint);
         }
     }
 
@@ -450,7 +534,7 @@ public class TracingView extends View {
             Layer l = d.layers.get(i);
             Bitmap b = l.display;
             if (!l.visible || b == null || b.isRecycled() || l.opacity < 10) continue;
-            tmp.set(l.matrix);
+            l.matrizDibujo(tmp);
             tmp.postConcat(viewMatrix);
             Matrix inv = new Matrix();
             if (!tmp.invert(inv)) continue;
@@ -523,7 +607,10 @@ public class TracingView extends View {
                 capaCambiada = false;
                 id0 = e.getPointerId(0);
                 Layer sel = d.activeLayer();
-                if (varita || sel == null) {
+                if ((herramienta == LAZO || herramienta == PINCEL) && sel != null) {
+                    modo = TRAZO;
+                    empezarTrazo(x, y);
+                } else if (varita || sel == null) {
                     modo = VISTA;
                 } else if (esquinaCercana(sel, x, y) >= 0) {
                     modo = ESQUINA;
@@ -538,11 +625,13 @@ public class TracingView extends View {
                 } else {
                     modo = VISTA;
                 }
+                if (modo == ESQUINA) empezarIman(sel);
                 break;
             }
             case MotionEvent.ACTION_POINTER_DOWN: {
                 if (e.getPointerCount() == 2) {
                     movido = true;
+                    if (trazando) cancelarTrazo();
                     id0 = e.getPointerId(0);
                     id1 = e.getPointerId(1);
                     Layer sel = d.activeLayer();
@@ -551,6 +640,7 @@ public class TracingView extends View {
                             || dentroDeCapa(sel, x1, y1)
                             || dentroDeCapa(sel, (x0 + x1) / 2f, (y0 + y1) / 2f));
                     modo = sobre ? CAPA2 : VISTA2;
+                    if (sobre) empezarIman(sel);
                     iniciarDos(e);
                 }
                 break;
@@ -564,6 +654,10 @@ public class TracingView extends View {
                 if (idx < 0) idx = 0;
                 float x = e.getX(idx);
                 float y = e.getY(idx);
+                if (modo == TRAZO) {
+                    seguirTrazo(x, y);
+                    break;
+                }
                 if (!movido) {
                     if (Math.hypot(x - downX, y - downY) < slop) break;
                     movido = true;
@@ -598,19 +692,126 @@ public class TracingView extends View {
                 break;
             }
             case MotionEvent.ACTION_UP: {
-                if (!movido) toque(e.getX(), e.getY());
+                if (modo == TRAZO) {
+                    terminarTrazo();
+                } else if (!movido) {
+                    toque(e.getX(), e.getY());
+                }
                 terminarGesto();
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
+                if (trazando) cancelarTrazo();
                 terminarGesto();
                 break;
         }
         return true;
     }
 
+    // ------------------------------------------------------------------
+    // Lazo y pincel
+    // ------------------------------------------------------------------
+
+    private void empezarTrazo(float x, float y) {
+        trazando = true;
+        trazoPuntos.clear();
+        trazoRuta.reset();
+        trazoRuta.moveTo(x, y);
+        anadirPunto(x, y);
+        cursorX = x;
+        cursorY = y;
+        invalidate();
+    }
+
+    private void seguirTrazo(float x, float y) {
+        if (!trazando) return;
+        int n = trazoPuntos.size();
+        if (n >= 2) {
+            float[] ultimo = docAPantalla(trazoPuntos.get(n - 2), trazoPuntos.get(n - 1));
+            if (Math.hypot(x - ultimo[0], y - ultimo[1]) < 2f * densidad) return;
+        }
+        trazoRuta.lineTo(x, y);
+        anadirPunto(x, y);
+        cursorX = x;
+        cursorY = y;
+        invalidate();
+    }
+
+    private void anadirPunto(float x, float y) {
+        float[] p = screenToDoc(x, y);
+        trazoPuntos.add(p[0]);
+        trazoPuntos.add(p[1]);
+    }
+
+    private float[] docAPantalla(float x, float y) {
+        float[] p = {x, y};
+        viewMatrix.mapPoints(p);
+        return p;
+    }
+
+    private void terminarTrazo() {
+        if (!trazando) return;
+        trazando = false;
+        cursorX = cursorY = -1;
+        int n = trazoPuntos.size();
+        boolean vale = herramienta == PINCEL ? n >= 2 : n >= 6;
+        float[] pts = new float[n];
+        for (int i = 0; i < n; i++) pts[i] = trazoPuntos.get(i);
+        trazoPuntos.clear();
+        trazoRuta.reset();
+        invalidate();
+        if (vale && oyente != null) {
+            float radio = pincelDp * densidad / 2f / Math.max(0.0001f, getViewScale());
+            oyente.alTrazo(pts, radio);
+        }
+    }
+
+    private void cancelarTrazo() {
+        trazando = false;
+        cursorX = cursorY = -1;
+        trazoPuntos.clear();
+        trazoRuta.reset();
+        invalidate();
+    }
+
+    // ------------------------------------------------------------------
+    // Imán de giro a 0/90/180/270° (±4°)
+    // ------------------------------------------------------------------
+
+    private static float anguloDe(Layer l) {
+        float[] v = new float[9];
+        l.matrix.getValues(v);
+        return (float) Math.toDegrees(Math.atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]));
+    }
+
+    private void empezarIman(Layer l) {
+        if (l == null) return;
+        anguloLibre = anguloDe(l);
+        imanPegado = Math.abs(normalizar(anguloLibre - Math.round(anguloLibre / 90f) * 90f)) < 0.01f;
+    }
+
+    private static float normalizar(float a) {
+        while (a > 180f) a -= 360f;
+        while (a < -180f) a += 360f;
+        return a;
+    }
+
+    /** Gira la capa {@code dAng} grados alrededor de (px, py) con imán a los ángulos rectos. */
+    private void girarConIman(Layer l, float dAng, float px, float py) {
+        anguloLibre = normalizar(anguloLibre + dAng);
+        float recto = Math.round(anguloLibre / 90f) * 90f;
+        boolean pega = Math.abs(normalizar(anguloLibre - recto)) <= 4f;
+        float destino = pega ? recto : anguloLibre;
+        float delta = normalizar(destino - anguloDe(l));
+        if (delta != 0f) l.matrix.postRotate(delta, px, py);
+        if (pega && !imanPegado) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        imanPegado = pega;
+    }
+
     private void terminarGesto() {
+        boolean vista = (modo == VISTA || modo == VISTA2) && movido;
         if (modo == VISTA || modo == VISTA2) clampViewTranslation();
+        if (vista && oyente != null) oyente.alTerminarVista();
         modo = NADA;
         id0 = id1 = -1;
         invalidate();
@@ -639,7 +840,7 @@ public class TracingView extends View {
                 float ang = (float) Math.toDegrees(Math.atan2(vy1, vx1) - Math.atan2(vy0, vx0));
                 float[] c = screenToDoc(centroX, centroY);
                 sel.matrix.postScale(factor, factor, c[0], c[1]);
-                sel.matrix.postRotate(ang, c[0], c[1]);
+                girarConIman(sel, ang, c[0], c[1]);
                 capaCambiada = true;
             }
         } else {
@@ -681,7 +882,7 @@ public class TracingView extends View {
             sel.matrix.postTranslate(m[0] - pm[0], m[1] - pm[1]);
             float f = limitarEscala(sel, factor);
             sel.matrix.postScale(f, f, m[0], m[1]);
-            sel.matrix.postRotate(dAng, m[0], m[1]);
+            girarConIman(sel, dAng, m[0], m[1]);
             capaCambiada = true;
         } else {
             applyViewScale(factor, midX, midY);
@@ -714,15 +915,17 @@ public class TracingView extends View {
         ultimoY = y;
         if (oyente == null) return;
 
-        if (varita) {
+        if (herramienta == VARITA) {
             float[] p = screenToDoc(x, y);
             oyente.alTocarVarita(p[0], p[1]);
             return;
         }
         int hit = capaEn(x, y);
         Layer sel = document.activeLayer();
+        if (hit < 0 && doble && sel != null && sel.esTexto() && dentroDeCapa(sel, x, y)) hit = document.active;
         if (hit >= 0) {
             if (hit != document.active) oyente.alSeleccionar(hit);
+            else if (doble && document.layers.get(hit).esTexto()) oyente.alDobleToqueTexto(hit);
         } else if (sel != null && dentroDeCapa(sel, x, y)) {
             // Un toque en un hueco de la capa seleccionada no la suelta.
             return;

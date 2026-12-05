@@ -156,6 +156,11 @@ public final class Editor implements ImageEngine.Listener {
         doc.contrast = s.contraste;
         doc.brightness = s.brillo;
         doc.invert = s.invertir;
+        doc.baseW = s.baseAncho;
+        doc.baseH = s.baseAlto;
+        doc.proporcion = s.proporcion;
+        doc.margenSup = s.margenSup;
+        doc.margenInf = s.margenInf;
 
         // Si la capa que estaba seleccionada sigue ahí, sigue seleccionada; si
         // no, se elige la que reaparece (p. ej. al deshacer un borrado).
@@ -195,8 +200,11 @@ public final class Editor implements ImageEngine.Listener {
         if (lleno()) return false;
         boolean primera = doc.layers.isEmpty();
         if (primera) {
-            doc.width = bitmap.getWidth();
-            doc.height = bitmap.getHeight();
+            doc.width = doc.baseW = bitmap.getWidth();
+            doc.height = doc.baseH = bitmap.getHeight();
+            doc.proporcion = 0;
+            doc.margenSup = 0;
+            doc.margenInf = 0;
         } else {
             // Si la capa nueva es mayor que el lienzo, se guarda ya escalada:
             // se vería igual y ahorra mucha memoria con varias capas.
@@ -295,6 +303,14 @@ public final class Editor implements ImageEngine.Listener {
     }
 
     public void girarSeleccionada() {
+        Layer l = doc.activeLayer();
+        if (l != null && l.esTexto()) {
+            float[] c = centroCapa(l);
+            l.matrix.postRotate(90, c[0], c[1]);
+            refrescar();
+            confirmar("Girar capa");
+            return;
+        }
         transformarImagen(true);
     }
 
@@ -305,7 +321,7 @@ public final class Editor implements ImageEngine.Listener {
     /** Gira 90° o espeja la imagen de la capa, conservando los retoques y su centro. */
     private void transformarImagen(boolean girar) {
         Layer l = doc.activeLayer();
-        if (l == null || l.data == null || l.source == null) return;
+        if (l == null || l.data == null || l.source == null || l.esTexto()) return;
         cancelarReproceso();
         float[] centro = centroCapa(l);
         Matrix m = new Matrix();
@@ -325,7 +341,11 @@ public final class Editor implements ImageEngine.Listener {
         l.manual = girar
                 ? ImageEngine.girarMascara(l.manual, viejo.mw, viejo.mh)
                 : ImageEngine.espejarMascara(l.manual, viejo.mw, viejo.mh);
-        // Mientras se recalcula, se ve el resultado anterior girado.
+        // Mientras se recalcula, se ve el resultado anterior girado (si no lleva contorno).
+        if (disp != null && l.margen() != 0) {
+            disp.recycle(); // recién creado: nadie más lo conoce
+            disp = null;
+        }
         l.display = disp != null ? disp : nueva;
         l.displayKey = null;
         recentrar(l, centro);
@@ -334,11 +354,22 @@ public final class Editor implements ImageEngine.Listener {
         confirmar(girar ? "Girar capa" : "Espejar capa");
     }
 
-    /** Colapsa las capas visibles en una sola (se puede deshacer). */
+    /** Número de capas visibles. */
+    public int visibles() {
+        int n = 0;
+        for (Layer l : doc.layers) if (l.visible) n++;
+        return n;
+    }
+
+    /**
+     * Colapsa las capas visibles en una sola (se puede deshacer). Las ocultas
+     * se quedan como estaban; la colapsada ocupa el sitio de la visible más alta.
+     */
     public boolean fusionar() {
-        if (lienzo == null || !doc.hasContent()) return false;
+        if (lienzo == null || !doc.hasContent() || visibles() < 2) return false;
         Bitmap composite = lienzo.renderComposite(false, false, true);
         if (composite == null) return false;
+        cancelarReproceso();
         Layer flat = new Layer();
         flat.name = "Colapsada";
         flat.flat = true;
@@ -348,9 +379,20 @@ public final class Editor implements ImageEngine.Listener {
         flat.data = ImageEngine.createData(composite);
         flat.display = composite;
         flat.displayKey = ImageEngine.clave(flat);
+        List<Layer> quedan = new ArrayList<>();
+        int sitio = 0;
+        for (Layer l : doc.layers) {
+            if (l.visible) {
+                motor.cancelar(l);
+                sitio = quedan.size();
+            } else {
+                quedan.add(l);
+            }
+        }
+        quedan.add(sitio, flat);
         doc.layers.clear();
-        doc.layers.add(flat);
-        doc.active = 0;
+        doc.layers.addAll(quedan);
+        doc.active = sitio;
         refrescar();
         confirmar("Colapsar capas");
         return true;
@@ -369,6 +411,7 @@ public final class Editor implements ImageEngine.Listener {
 
     /** Fin de un gesto que movió, escaló o giró la capa. */
     public void gestoTerminado() {
+        ajustarNitidez();
         confirmar("Mover capa");
     }
 
@@ -418,6 +461,58 @@ public final class Editor implements ImageEngine.Listener {
     // ------------------------------------------------------------------
     // Recorte, líneas y varita (capa seleccionada)
     // ------------------------------------------------------------------
+
+    /** Niveles de «Quitar fondo»: No, Suave, Normal y Fuerte (tolerancia y suavizado). */
+    public static final String[] NIVELES = {"No", "Suave", "Normal", "Fuerte"};
+    private static final int[] NIVEL_TOLERANCIA = {0, 12, 24, 42};
+    private static final int[] NIVEL_SUAVIZADO = {0, 1, 1, 2};
+
+    /** Nivel de la capa (0 = sin quitar), o -1 si es un ajuste personalizado. */
+    public static int nivelFondo(Layer l) {
+        if (l == null || !l.removeBg) return 0;
+        for (int i = 1; i < NIVELES.length; i++) {
+            if (Math.round(l.tolerance) == NIVEL_TOLERANCIA[i] && l.feather == NIVEL_SUAVIZADO[i]) return i;
+        }
+        return -1;
+    }
+
+    /** Elige un nivel de quitar el fondo (un paso de deshacer). */
+    public void setNivelFondo(int nivel) {
+        Layer l = doc.activeLayer();
+        if (l == null || l.esTexto() || nivel < 0 || nivel >= NIVELES.length) return;
+        if (nivelFondo(l) == nivel) return;
+        if (nivel == 0) {
+            l.removeBg = false;
+        } else {
+            l.removeBg = true;
+            l.tolerance = NIVEL_TOLERANCIA[nivel];
+            l.feather = NIVEL_SUAVIZADO[nivel];
+        }
+        procesarYa(l);
+        confirmar(nivel == 0 ? "Mantener fondo" : "Quitar fondo: " + NIVELES[nivel]);
+    }
+
+    /** True si alguna capa de imagen visible conserva todo su fondo. */
+    public boolean hayFondoSinQuitar() {
+        for (Layer l : doc.layers) {
+            if (l.visible && !l.esTexto() && !l.flat && !l.removeBg && l.manual == null) return true;
+        }
+        return false;
+    }
+
+    /** Quita el fondo (nivel Normal) a las capas de imagen visibles que lo conservan. */
+    public void quitarFondoVisibles() {
+        boolean alguna = false;
+        for (Layer l : doc.layers) {
+            if (!l.visible || l.esTexto() || l.flat || l.removeBg || l.manual != null) continue;
+            l.removeBg = true;
+            l.tolerance = NIVEL_TOLERANCIA[2];
+            l.feather = NIVEL_SUAVIZADO[2];
+            motor.procesar(l);
+            alguna = true;
+        }
+        if (alguna) confirmar("Quitar fondo");
+    }
 
     public void setQuitarFondo(boolean v) {
         Layer l = doc.activeLayer();
@@ -482,15 +577,311 @@ public final class Editor implements ImageEngine.Listener {
         float[] p = {docX, docY};
         inverse.mapPoints(p);
         if (p[0] < 0 || p[1] < 0 || p[0] >= l.data.width || p[1] >= l.data.height) return false;
-        final boolean[] base = l.manual;
+        final byte[] base = l.manual;
         final ImageEngine.ImageData data = l.data;
         cancelarReproceso();
         motor.varita(l, p[0], p[1], nuevo -> {
             // Si entretanto se deshizo o cambió la capa, el toque ya no vale.
-            if (nuevo == null || l.manual != base || l.data != data) return;
+            if (nuevo == null || l.manual != base || l.data != data || !doc.layers.contains(l)) return;
             l.manual = nuevo;
             motor.procesar(l);
             confirmar("Varita");
+        });
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+    // Texto
+    // ------------------------------------------------------------------
+
+    private android.content.Context ctx() {
+        return lienzo == null ? null : lienzo.getContext();
+    }
+
+    private static float escalaMatriz(Layer l) {
+        float[] v = new float[9];
+        l.matrix.getValues(v);
+        return (float) Math.hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_Y]);
+    }
+
+    /** Escala de dibujo ideal para un texto: nítido en pantalla y en el documento. */
+    private float escalaIdeal(Layer l, Texto.Estilo e) {
+        float vista = lienzo == null ? 1f : lienzo.escalaVista();
+        float s = escalaMatriz(l);
+        float r = s * Math.max(1f, vista);
+        return Math.max(0.25f, Math.min(r, Texto.escalaMaxima(ctx(), e)));
+    }
+
+    /**
+     * Crea una capa de texto centrada en (cx, cy) del documento y la
+     * selecciona. No confirma el paso: lo hace quien la crea (al cerrar la hoja).
+     */
+    public Layer anadirTexto(Texto.Estilo e, float cx, float cy, String nombre) {
+        if (lleno() || ctx() == null || doc.layers.isEmpty()) return null;
+        Layer l = new Layer();
+        l.name = nombre;
+        l.texto = e;
+        l.removeBg = false;
+        l.lineArt = false;
+        float[] t = Texto.tamano(ctx(), e);
+        l.matrix.setTranslate(cx - t[0] / 2f, cy - t[1] / 2f);
+        dibujarTexto(l, e, escalaIdeal(l, e));
+        if (l.source == null) return null;
+        doc.layers.add(l);
+        doc.active = doc.layers.size() - 1;
+        refrescar();
+        avisar();
+        return l;
+    }
+
+    /** Cambia el estilo (o el texto) de la capa de texto seleccionada, en vivo. */
+    public void setEstiloTexto(Texto.Estilo e) {
+        Layer l = doc.activeLayer();
+        if (l == null || !l.esTexto() || e.equals(l.texto) || ctx() == null) return;
+        float[] antes = {l.width(), l.height()};
+        float[] ahora = Texto.tamano(ctx(), e);
+        float k = e.ancla;
+        // Mantiene fijo el punto de anclaje (arriba, centro o abajo) al cambiar de tamaño.
+        l.matrix.preTranslate(antes[0] / 2f - ahora[0] / 2f, antes[1] * k - ahora[1] * k);
+        l.texto = e;
+        dibujarTexto(l, e, escalaIdeal(l, e));
+        refrescar();
+        avisar();
+    }
+
+    /**
+     * Dibuja un texto; si no hay memoria, lo intenta a la mitad de escala.
+     * Devuelve null si tampoco cabe.
+     */
+    private Bitmap dibujarSeguro(Texto.Estilo e, float escala) {
+        try {
+            return Texto.dibujar(ctx(), e, escala);
+        } catch (OutOfMemoryError oom) {
+            try {
+                return Texto.dibujar(ctx(), e, Math.max(0.1f, escala / 2f));
+            } catch (OutOfMemoryError oom2) {
+                return null;
+            }
+        }
+    }
+
+    private void dibujarTexto(Layer l, Texto.Estilo e, float escala) {
+        Bitmap vieja = l.source;
+        Bitmap b = dibujarSeguro(e, escala);
+        float[] t = Texto.tamano(ctx(), e);
+        if (b == null) {
+            // Sin memoria: se conserva el dibujo anterior (estirado a la medida nueva).
+            if (vieja != null) l.escala = vieja.getWidth() / Math.max(1f, t[0]);
+            onSinMemoria();
+            return;
+        }
+        l.source = b;
+        l.display = b;
+        l.displayKey = null;
+        l.data = null;
+        l.escala = b.getWidth() / t[0];
+        if (vieja != null) {
+            List<Bitmap> c = new ArrayList<>();
+            c.add(vieja);
+            liberar(c);
+        }
+    }
+
+    /**
+     * Tras un zoom o un gesto, vuelve a dibujar los textos que se verían
+     * borrosos (o que gastan memoria de más). No es un paso de deshacer.
+     */
+    public void ajustarNitidez() {
+        if (ctx() == null) return;
+        boolean cambio = false;
+        List<Bitmap> fuera = new ArrayList<>();
+        for (Layer l : doc.layers) {
+            if (!l.esTexto() || !l.visible || l.source == null) continue;
+            float ideal = escalaIdeal(l, l.texto);
+            float q = ideal / l.escala;
+            if (q > 0.8f && q < 1.25f) continue;
+            Bitmap vieja = l.source;
+            Bitmap b = dibujarSeguro(l.texto, ideal);
+            if (b == null) continue; // sin memoria: se queda el dibujo que había
+            float[] t = Texto.tamano(ctx(), l.texto);
+            float escala = b.getWidth() / t[0];
+            fuera.addAll(historial.parchearFuente(l, vieja, b, escala));
+            fuera.add(vieja);
+            l.source = b;
+            l.display = b;
+            l.displayKey = null;
+            l.data = null;
+            l.escala = escala;
+            cambio = true;
+        }
+        liberar(fuera);
+        if (cambio) refrescar();
+    }
+
+    // ------------------------------------------------------------------
+    // Memes
+    // ------------------------------------------------------------------
+
+    public static final int MEME_CLASICO = 0;
+    public static final int MEME_FRANJA = 1;
+    public static final int MEME_ABAJO = 2;
+
+    /**
+     * Aplica un formato de meme a la foto: crea las capas de texto (y la
+     * franja si toca) en un solo paso. Devuelve la capa de texto que se debe
+     * editar primero, o null si no cabe.
+     */
+    public Layer aplicarMeme(int tipo) {
+        if (doc.layers.isEmpty() || ctx() == null) return null;
+        int libres = MAX_CAPAS - doc.layers.size();
+        if (libres < 2) return null;
+        // La foto de un meme se usa entera: si se le quitó el fondo automáticamente, se repone.
+        Layer foto = doc.layers.get(0);
+        if (!foto.esTexto() && foto.removeBg && foto.manual == null) {
+            foto.removeBg = false;
+            motor.procesar(foto);
+        }
+        int w = doc.width;
+        int ch = doc.altoContenido();
+        Layer primera;
+        if (tipo == MEME_CLASICO) {
+            float tam = Math.min(w, ch) * 0.16f;
+            Texto.Estilo arriba = new Texto.Estilo("TEXTO DE ARRIBA", Texto.ANTON, tam, w * 0.92f, 2,
+                    0xFFFFFFFF, 0xFF000000, 0.09f, false, Texto.CENTRO, true, false, 0xFFFFFFFF, 0.5f, 0f);
+            Texto.Estilo abajo = new Texto.Estilo("TEXTO DE ABAJO", Texto.ANTON, tam, w * 0.92f, 2,
+                    0xFFFFFFFF, 0xFF000000, 0.09f, false, Texto.CENTRO, true, false, 0xFFFFFFFF, 0.5f, 1f);
+            float[] ta = Texto.tamano(ctx(), arriba);
+            float[] tb = Texto.tamano(ctx(), abajo);
+            float top = doc.margenSup;
+            primera = anadirTexto(arriba, w / 2f, top + ch * 0.02f + ta[1] / 2f, "Texto de arriba");
+            anadirTexto(abajo, w / 2f, top + ch * 0.98f - tb[1] / 2f, "Texto de abajo");
+        } else {
+            boolean franja = tipo == MEME_FRANJA;
+            int banda = Math.round(ch * (franja ? 0.26f : 0.24f));
+            setLienzoInterno(doc.proporcion, franja ? banda : 0, franja ? 0 : banda);
+            // La franja es una capa de color: sale también en PNG transparente y en stickers.
+            Layer f = capaColor(franja ? 0xFFFFFFFF : 0xFF000000, w, banda, franja ? "Franja blanca" : "Franja negra");
+            if (f == null) return null;
+            f.matrix.setTranslate(0, franja ? 0 : doc.height - banda);
+            doc.layers.add(f);
+            float tam = banda * (franja ? 0.34f : 0.42f);
+            Texto.Estilo e = new Texto.Estilo(franja ? "TEXTO DE ARRIBA" : "TEXTO DE ABAJO",
+                    franja ? Texto.SANS : Texto.SERIF, tam, w * 0.9f, franja ? 3 : 2,
+                    franja ? 0xFF000000 : 0xFFFFFFFF, 0xFF000000, 0f, false, Texto.CENTRO, false,
+                    false, 0xFFFFFFFF, 0.5f, 0.5f);
+            float cy = franja ? banda / 2f : doc.height - banda / 2f;
+            primera = anadirTexto(e, w / 2f, cy, franja ? "Texto de arriba" : "Texto de abajo");
+        }
+        if (lienzo != null) lienzo.fit();
+        int idx = primera == null ? -1 : doc.layers.indexOf(primera);
+        if (idx >= 0) doc.active = idx;
+        confirmar(tipo == MEME_CLASICO ? "Meme clásico" : tipo == MEME_FRANJA ? "Meme con franja" : "Meme póster");
+        return primera;
+    }
+
+    /** Capa rectangular de un color (las franjas de los memes). Null si no hay memoria. */
+    private Layer capaColor(int color, int w, int h, String nombre) {
+        Bitmap b;
+        try {
+            b = Bitmap.createBitmap(Math.max(1, w), Math.max(1, h), Bitmap.Config.ARGB_8888);
+        } catch (OutOfMemoryError e) {
+            return null;
+        }
+        b.eraseColor(color);
+        Layer l = new Layer();
+        l.name = nombre;
+        l.flat = true;
+        l.removeBg = false;
+        l.lineArt = false;
+        l.source = b;
+        l.data = ImageEngine.createData(b);
+        l.display = b;
+        l.displayKey = ImageEngine.clave(l);
+        return l;
+    }
+
+    /** True si la capa es una franja de color de un meme. */
+    public static boolean esFranja(Layer l) {
+        return l.flat && l.name != null && l.name.startsWith("Franja");
+    }
+
+    // ------------------------------------------------------------------
+    // Lienzo: proporción y franjas
+    // ------------------------------------------------------------------
+
+    /** Cambia proporción y franjas en vivo (sin confirmar). */
+    public void setLienzo(int proporcion, int margenSup, int margenInf) {
+        if (doc.layers.isEmpty() && doc.baseW <= 0) return;
+        if (proporcion == doc.proporcion && margenSup == doc.margenSup && margenInf == doc.margenInf) return;
+        setLienzoInterno(proporcion, margenSup, margenInf);
+        if (lienzo != null) lienzo.fit();
+        refrescar();
+        avisar();
+    }
+
+    private void setLienzoInterno(int proporcion, int margenSup, int margenInf) {
+        float cxViejo = doc.width / 2f;
+        float cyViejo = doc.margenSup + doc.altoContenido() / 2f;
+        int[] c = doc.contenidoPara(proporcion);
+        doc.proporcion = proporcion;
+        doc.margenSup = Math.max(0, margenSup);
+        doc.margenInf = Math.max(0, margenInf);
+        doc.width = c[0];
+        doc.height = c[1] + doc.margenSup + doc.margenInf;
+        float dx = doc.width / 2f - cxViejo;
+        float dy = doc.margenSup + c[1] / 2f - cyViejo;
+        for (Layer l : doc.layers) l.matrix.postTranslate(dx, dy);
+    }
+
+    // ------------------------------------------------------------------
+    // Contorno y sombra de la capa
+    // ------------------------------------------------------------------
+
+    /** En vivo; se confirma al soltar. */
+    public void setContorno(int radio, int color) {
+        Layer l = doc.activeLayer();
+        if (l == null || l.esTexto()) return;
+        if (l.contorno == radio && l.contornoColor == color) return;
+        l.contorno = Math.max(0, Math.min(24, radio));
+        l.contornoColor = color;
+        reprocesar(l, 90);
+    }
+
+    public void setSombra(int opacidad, int distancia) {
+        Layer l = doc.activeLayer();
+        if (l == null || l.esTexto()) return;
+        if (l.sombra == opacidad && l.sombraDist == distancia) return;
+        l.sombra = Math.max(0, Math.min(100, opacidad));
+        l.sombraDist = Math.max(0, Math.min(60, distancia));
+        reprocesar(l, 90);
+    }
+
+    // ------------------------------------------------------------------
+    // Lazo y pincel
+    // ------------------------------------------------------------------
+
+    /**
+     * Un trazo de lazo o pincel en coordenadas del documento (radio también
+     * en px del documento). Un trazo = un paso de deshacer.
+     */
+    public boolean trazo(float[] puntosDoc, float radioDoc, int modo) {
+        Layer l = doc.activeLayer();
+        if (l == null || l.data == null || l.esTexto() || puntosDoc.length < 2) return false;
+        Matrix inv = new Matrix();
+        if (!l.matrix.invert(inv)) return false;
+        float[] p = puntosDoc.clone();
+        inv.mapPoints(p);
+        float radio = radioDoc / Math.max(0.0001f, escalaMatriz(l));
+        final byte[] base = l.manual;
+        final ImageEngine.ImageData data = l.data;
+        cancelarReproceso();
+        final String etiqueta = modo == ImageEngine.LAZO_CONSERVAR || modo == ImageEngine.LAZO_BORRAR
+                ? "Lazo" : modo == ImageEngine.PINCEL_RESTAURAR ? "Pincel: restaurar" : "Pincel: borrar";
+        motor.trazo(l, p, radio, modo, nuevo -> {
+            if (nuevo == null || l.manual != base || l.data != data || !doc.layers.contains(l)) return;
+            l.manual = nuevo;
+            motor.procesar(l);
+            confirmar(etiqueta);
         });
         return true;
     }

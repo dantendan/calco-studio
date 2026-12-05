@@ -14,6 +14,38 @@ public final class Document {
     public int height;
     public int bgColor = WHITE;
 
+    /** Medida de la primera imagen: la proporción «Original». */
+    public int baseW;
+    public int baseH;
+    /** Índice en {@link #PROPORCIONES} (0 = original). */
+    public int proporcion;
+    /** Franjas añadidas arriba y abajo (px), del color del fondo. */
+    public int margenSup;
+    public int margenInf;
+
+    public static final String[] NOMBRES_PROPORCION = {"Original", "1:1", "4:5", "9:16", "16:9"};
+    /** Ancho / alto de cada proporción (0 = la original). */
+    public static final float[] PROPORCIONES = {0f, 1f, 4f / 5f, 9f / 16f, 16f / 9f};
+
+    /** Ancho de la zona de contenido (sin franjas). */
+    public int anchoContenido() {
+        return width;
+    }
+
+    public int altoContenido() {
+        return height - margenSup - margenInf;
+    }
+
+    /** Calcula la zona de contenido para una proporción, ampliando (nunca recortando) la original. */
+    public int[] contenidoPara(int prop) {
+        if (baseW <= 0 || baseH <= 0) return new int[]{width, height - margenSup - margenInf};
+        float r = PROPORCIONES[Math.max(0, Math.min(PROPORCIONES.length - 1, prop))];
+        if (r <= 0f) return new int[]{baseW, baseH};
+        float actual = (float) baseW / baseH;
+        if (actual < r) return new int[]{Math.round(baseH * r), baseH};
+        return new int[]{baseW, Math.round(baseW / r)};
+    }
+
     // Color global (todo el lienzo).
     public int saturation = 100;
     public int contrast = 100;

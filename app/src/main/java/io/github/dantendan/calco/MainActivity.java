@@ -37,7 +37,10 @@ import io.github.dantendan.calco.ui.Avisos;
 import io.github.dantendan.calco.ui.BarraInferior;
 import io.github.dantendan.calco.ui.BarraSuperior;
 import io.github.dantendan.calco.ui.Hoja;
+import io.github.dantendan.calco.ui.HojaAnadir;
 import io.github.dantendan.calco.ui.HojaExportar;
+import io.github.dantendan.calco.ui.HojaStickers;
+import io.github.dantendan.calco.ui.HojaTexto;
 import io.github.dantendan.calco.ui.PanelCapas;
 import io.github.dantendan.calco.ui.Tema;
 
@@ -67,6 +70,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private int insetBottom;
     private int insetLeft;
     private int insetRight;
+    private int insetIme;
+    private int herramienta = TracingView.SIN_HERRAMIENTA;
+    private int lazoModo = ImageEngine.LAZO_CONSERVAR;
+    private int pincelModo = ImageEngine.PINCEL_BORRAR;
 
     private boolean locked;
     private boolean varita;
@@ -111,11 +118,14 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 insetBottom = i.bottom;
                 insetLeft = i.left;
                 insetRight = i.right;
+                insetIme = insets.getInsets(WindowInsets.Type.ime()).bottom;
             } else {
                 insetTop = insets.getSystemWindowInsetTop();
-                insetBottom = insets.getSystemWindowInsetBottom();
+                insetBottom = insets.getStableInsetBottom();
                 insetLeft = insets.getSystemWindowInsetLeft();
                 insetRight = insets.getSystemWindowInsetRight();
+                int sis = insets.getSystemWindowInsetBottom();
+                insetIme = sis > insetBottom ? sis : 0;
             }
             aplicarInsets();
             return insets;
@@ -215,6 +225,13 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         box.addView(open, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout misStickers = Tema.botonSecundario(this, R.drawable.ic_sticker, "Mis stickers",
+                this::mostrarStickers);
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mlp.topMargin = dp(12);
+        box.addView(misStickers, mlp);
+
         TextView note = Tema.texto(this,
                 "Quítale el fondo, conviértela en sticker o bloquea la pantalla para calcarla en papel.",
                 13.5f, Tema.SUAVE);
@@ -232,23 +249,74 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     private void buildPildora() {
         pildora = new LinearLayout(this);
-        pildora.setOrientation(LinearLayout.HORIZONTAL);
-        pildora.setGravity(Gravity.CENTER_VERTICAL);
+        pildora.setOrientation(LinearLayout.VERTICAL);
         pildora.setBackground(Tema.redondo(0xF21F2843, dp(26), Tema.TURQUESA, dp(1.5f)));
         pildora.setElevation(dp(8));
-        pildora.setPadding(dp(14), 0, dp(2), 0);
+        pildora.setPadding(dp(14), dp(2), dp(2), dp(2));
         pildora.setClickable(true);
-        ImageView iv = Tema.icono(this, R.drawable.ic_varita, Tema.TURQUESA, 22);
-        ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = dp(10);
-        pildora.addView(iv);
-        TextView t = Tema.texto(this, "Varita · toca el fondo para borrarlo", 14f, Tema.TEXTO);
-        t.setSingleLine(true);
-        pildora.addView(t);
-        pildora.addView(Tema.botonIcono(this, R.drawable.ic_cerrar, "Salir de la varita",
-                () -> activarVarita(false)));
         pildora.setVisibility(View.GONE);
-        root.addView(pildora, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(52), Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.leftMargin = lp.rightMargin = dp(8);
+        root.addView(pildora, lp);
+    }
+
+    /** Píldora flotante que muestra la herramienta activa, sus opciones y ✕ para salir. */
+    private void rellenarPildora() {
+        pildora.removeAllViews();
+        if (herramienta == TracingView.SIN_HERRAMIENTA) return;
+        LinearLayout fila = new LinearLayout(this);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+        int icono = herramienta == TracingView.VARITA ? R.drawable.ic_varita
+                : herramienta == TracingView.LAZO ? R.drawable.ic_lazo : R.drawable.ic_pincel;
+        ImageView iv = Tema.icono(this, icono, Tema.TURQUESA, 22);
+        ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = dp(10);
+        fila.addView(iv);
+        if (herramienta == TracingView.VARITA) {
+            TextView t = Tema.texto(this, "Varita · toca el fondo para borrarlo", 14f, Tema.TEXTO);
+            t.setSingleLine(true);
+            fila.addView(t);
+        } else if (herramienta == TracingView.LAZO) {
+            fila.addView(fichaPildora("Conservar dentro", lazoModo == ImageEngine.LAZO_CONSERVAR,
+                    () -> { lazoModo = ImageEngine.LAZO_CONSERVAR; rellenarPildora(); }));
+            fila.addView(fichaPildora("Borrar dentro", lazoModo == ImageEngine.LAZO_BORRAR,
+                    () -> { lazoModo = ImageEngine.LAZO_BORRAR; rellenarPildora(); }));
+        } else {
+            fila.addView(fichaPildora("Borrar", pincelModo == ImageEngine.PINCEL_BORRAR,
+                    () -> { pincelModo = ImageEngine.PINCEL_BORRAR; rellenarPildora(); }));
+            fila.addView(fichaPildora("Restaurar", pincelModo == ImageEngine.PINCEL_RESTAURAR,
+                    () -> { pincelModo = ImageEngine.PINCEL_RESTAURAR; rellenarPildora(); }));
+        }
+        String salir = herramienta == TracingView.VARITA ? "Salir de la varita"
+                : herramienta == TracingView.LAZO ? "Salir del lazo" : "Salir del pincel";
+        fila.addView(Tema.botonIcono(this, R.drawable.ic_cerrar, salir, () -> herramienta(TracingView.SIN_HERRAMIENTA)));
+        pildora.addView(fila, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(50)));
+        if (herramienta == TracingView.PINCEL) {
+            tracing.setPincel(tracing.pincelDp(), pincelModo == ImageEngine.PINCEL_RESTAURAR ? Tema.TURQUESA : Tema.NARANJA);
+            Tema.Deslizador tam = new Tema.Deslizador(this, "Tamaño del pincel", 8, 90, " dp",
+                    v -> tracing.setPincel(v, pincelModo == ImageEngine.PINCEL_RESTAURAR ? Tema.TURQUESA : Tema.NARANJA),
+                    null);
+            tam.poner(tracing.pincelDp());
+            tam.vista.setPadding(0, 0, dp(12), dp(2));
+            pildora.addView(tam.vista, new LinearLayout.LayoutParams(dp(280), ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else if (herramienta == TracingView.LAZO) {
+            tracing.setPincel(tracing.pincelDp(), lazoModo == ImageEngine.LAZO_BORRAR ? Tema.NARANJA : Tema.TURQUESA);
+        }
+    }
+
+    private TextView fichaPildora(String texto, boolean marcada, Runnable r) {
+        TextView t = Tema.ficha(this, texto, r);
+        t.setMinHeight(dp(38));
+        t.setTextSize(13f);
+        Tema.marcarFicha(this, t, marcada);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        lp.rightMargin = dp(6);
+        t.setLayoutParams(lp);
+        return t;
     }
 
     private void buildLockHint() {
@@ -281,13 +349,25 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         barraSup.vista.setPadding(dp(4) + insetLeft, dp(4) + insetTop, dp(8) + insetRight, dp(4));
         barraInf.vista.setPadding(insetLeft, 0, insetRight, insetBottom);
         emptyView.setPadding(insetLeft, insetTop + dp(56), insetRight, insetBottom);
-        if (hoja != null) hoja.limitar(alturaMaxHoja(), insetBottom);
+        limitarHoja();
         actualizarRelleno();
     }
 
+    /** Con el teclado abierto, la hoja sube encima de él y se hace más baja. */
+    private void limitarHoja() {
+        if (hoja == null) return;
+        int relleno = Math.max(insetBottom, insetIme);
+        hoja.limitar(alturaMaxHoja() + relleno, relleno);
+    }
+
     private int alturaMaxHoja() {
-        return Math.round(root.getHeight() > 0 ? root.getHeight() * 0.45f
-                : getResources().getDisplayMetrics().heightPixels * 0.45f);
+        int h = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int max = Math.round(h * 0.45f);
+        if (insetIme > 0) {
+            int libre = h - insetIme - barraSup.vista.getHeight() - dp(150);
+            max = Math.max(dp(150), Math.min(max, libre));
+        }
+        return max;
     }
 
     /** Lo que tapan las barras, para encajar el lienzo y colocar avisos y píldora. */
@@ -316,13 +396,15 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         if (destroyed) return;
         barraSup.actualizar(editor);
         barraInf.actualizar(editor);
-        if (varita && editor.seleccionada() == null) activarVarita(false);
+        if (herramienta != TracingView.SIN_HERRAMIENTA && editor.seleccionada() == null) {
+            herramienta(TracingView.SIN_HERRAMIENTA);
+        }
         if (hoja != null) {
             if (hoja.requiereCapa() && editor.seleccionada() == null) cerrarHoja();
             else hoja.sincronizar();
         }
         emptyView.setVisibility(editor.vacio() && !locked ? View.VISIBLE : View.GONE);
-        boolean barra = !locked && hoja == null && !varita && !editor.vacio();
+        boolean barra = !locked && hoja == null && herramienta == TracingView.SIN_HERRAMIENTA && !editor.vacio();
         barraInf.vista.setVisibility(barra ? View.VISIBLE : View.GONE);
         // Con la hoja de Exportar abierta se ve el resultado tal cual, sin marco.
         tracing.setMarcoVisible(!(hoja instanceof HojaExportar));
@@ -408,11 +490,11 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     public void abrirHoja(Hoja nueva) {
         if (locked) return;
         if (nueva.requiereCapa() && editor.seleccionada() == null) return;
-        if (varita) activarVarita(false);
+        if (herramienta != TracingView.SIN_HERRAMIENTA) herramienta(TracingView.SIN_HERRAMIENTA);
         quitarHoja();
         hoja = nueva;
         avisos.ocultar();
-        hoja.limitar(alturaMaxHoja(), insetBottom);
+        limitarHoja();
         hoja.sincronizar();
         hojaContenedor.addView(hoja.vista, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -425,6 +507,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     public void cerrarHoja() {
         if (hoja == null) return;
+        ocultarTeclado();
         Hoja h = hoja;
         hoja = null;
         h.alCerrar();
@@ -436,6 +519,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     private void quitarHoja() {
         if (hoja == null) return;
+        ocultarTeclado();
         hoja.alCerrar();
         hoja.vista.animate().cancel();
         hojaContenedor.removeAllViews();
@@ -444,12 +528,54 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     @Override
     public void activarVarita(boolean si) {
+        herramienta(si ? TracingView.VARITA : TracingView.SIN_HERRAMIENTA);
+    }
+
+    @Override
+    public void herramienta(int h) {
+        boolean si = h != TracingView.SIN_HERRAMIENTA;
         if (si && (locked || editor.seleccionada() == null)) return;
         if (si) quitarHoja();
+        herramienta = h;
         varita = si;
-        tracing.setVarita(si);
+        tracing.setHerramienta(h);
+        rellenarPildora();
         pildora.setVisibility(si ? View.VISIBLE : View.GONE);
+        if (h == TracingView.LAZO) pista("lazo", "Rodea con el dedo la zona: conserva o borra lo de dentro");
+        if (h == TracingView.PINCEL) pista("pincel", "Pinta para borrar; «Restaurar» devuelve lo borrado");
         alCambiar();
+    }
+
+    @Override
+    public void editarTexto(boolean nueva) {
+        Layer l = editor.seleccionada();
+        if (l == null || !l.esTexto()) return;
+        abrirHoja(new HojaTexto(this, nueva));
+    }
+
+    @Override
+    public void mostrarAnadir() {
+        if (locked) return;
+        if (editor.vacio()) {
+            abrirImagen();
+            return;
+        }
+        abrirHoja(new HojaAnadir(this));
+    }
+
+    @Override
+    public void mostrarStickers() {
+        if (locked) return;
+        abrirHoja(new HojaStickers(this));
+    }
+
+    @Override
+    public void ocultarTeclado() {
+        View f = getCurrentFocus();
+        android.view.inputmethod.InputMethodManager imm =
+                (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow((f != null ? f : root).getWindowToken(), 0);
+        if (f != null) f.clearFocus();
     }
 
     @Override
@@ -503,6 +629,23 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     }
 
     @Override
+    public void alDobleToqueTexto(int indice) {
+        editor.seleccionar(indice);
+        editarTexto(false);
+    }
+
+    @Override
+    public void alTerminarVista() {
+        editor.ajustarNitidez();
+    }
+
+    @Override
+    public void alTrazo(float[] puntos, float radio) {
+        int modo = herramienta == TracingView.LAZO ? lazoModo : pincelModo;
+        if (!editor.trazo(puntos, radio, modo)) aviso("Elige una capa de imagen", null, null);
+    }
+
+    @Override
     public void alTocarVarita(float docX, float docY) {
         if (!editor.varita(docX, docY)) aviso("Toca dentro de la capa seleccionada", null, null);
     }
@@ -548,7 +691,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                         return;
                     }
                     if (primera) {
-                        pista("mover", "Toca una capa para moverla; pellizca para escalar y girar");
+                        pista("mover14", "Mueve la capa con el dedo y pellizca para escalarla. "
+                                + "Para quitarle el fondo, usa «Quitar fondo» abajo.");
                     } else if (editor.numCapas() == 2) {
                         pista("capas", "En «Capas» puedes ordenarlas, ocultarlas y colapsarlas");
                     }
@@ -662,7 +806,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             return;
         }
         quitarHoja();
-        if (varita) activarVarita(false);
+        if (herramienta != TracingView.SIN_HERRAMIENTA) herramienta(TracingView.SIN_HERRAMIENTA);
         avisos.ocultarTodo();
         locked = true;
         volumeUpHeld = false;
@@ -768,8 +912,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             cerrarHoja();
             return;
         }
-        if (varita) {
-            activarVarita(false);
+        if (herramienta != TracingView.SIN_HERRAMIENTA) {
+            herramienta(TracingView.SIN_HERRAMIENTA);
             return;
         }
         if (editor.seleccionada() != null) {
@@ -815,6 +959,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     protected void onResume() {
         super.onResume();
         if (locked) enterImmersive();
+        // Deshacer y rehacer se pintan siempre según el historial real.
+        alCambiar();
     }
 
     @Override

@@ -28,6 +28,20 @@ public interface Anfitrion {
 
     void activarVarita(boolean si);
 
+    /** Herramienta de toque sobre el lienzo (TracingView.VARITA, LAZO, PINCEL o ninguna). */
+    void herramienta(int h);
+
+    /** Abre la hoja de texto de la capa seleccionada ({@code nueva}: recién creada). */
+    void editarTexto(boolean nueva);
+
+    /** Hoja «Añadir»: imagen, texto, meme o emoji. */
+    void mostrarAnadir();
+
+    /** Hoja «Mis stickers». */
+    void mostrarStickers();
+
+    void ocultarTeclado();
+
     void alternarRejilla();
 
     boolean rejilla();

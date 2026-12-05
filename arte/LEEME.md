@@ -11,3 +11,7 @@ La licencia MIT del código **no** cubre a Punto ni el arte derivado (el icono d
 ## Fuente Lilita One
 
 `LilitaOne-Regular.ttf` (también en `app/src/main/res/font/lilita_one.ttf` y `docs/fuentes/`), de Juan Montoreano, con licencia SIL Open Font License 1.1: mira `OFL_LilitaOne.txt`.
+
+## Fuente Anton
+
+`app/src/main/res/font/anton.ttf`, de The Anton Project Authors (diseño original de Vernon Adams), con licencia SIL Open Font License 1.1: mira `OFL_Anton.txt`. Se usa en los textos y en los memes clásicos.

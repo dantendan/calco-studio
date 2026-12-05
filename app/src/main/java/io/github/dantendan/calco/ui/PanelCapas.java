@@ -31,6 +31,7 @@ public final class PanelCapas extends Hoja {
     private final LinearLayout btnColapsar;
     private final LinearLayout btnAnadir;
     private final LinearLayout btnVaciar;
+    private final LinearLayout btnStickers;
     private final WeakHashMap<Bitmap, Bitmap> miniaturas = new WeakHashMap<>();
 
     // Arrastre.
@@ -69,6 +70,8 @@ public final class PanelCapas extends Hoja {
         acciones.addView(btnDuplicar, peso(1f, 0));
         acciones.addView(btnColapsar, peso(1f, 0));
         acciones.addView(btnVaciar, peso(1f, 0));
+        btnStickers = Tema.botonHerramienta(c, R.drawable.ic_sticker, "Stickers", a::mostrarStickers);
+        acciones.addView(btnStickers, peso(1f, 0));
         contenido.addView(acciones, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
@@ -91,7 +94,7 @@ public final class PanelCapas extends Hoja {
         }
         Tema.habilitar(btnAnadir, !ed().lleno());
         Tema.habilitar(btnDuplicar, ed().seleccionada() != null && !ed().lleno());
-        Tema.habilitar(btnColapsar, n > 1);
+        Tema.habilitar(btnColapsar, ed().visibles() > 1);
         Tema.habilitar(btnVaciar, n > 0);
         setTitulo("Capas · " + n + "/" + Editor.MAX_CAPAS);
     }
@@ -138,10 +141,7 @@ public final class PanelCapas extends Hoja {
         nombre.setSingleLine(true);
         nombre.setEllipsize(android.text.TextUtils.TruncateAt.END);
         textos.addView(nombre);
-        String sub = !l.visible ? "Oculta"
-                : l.opacity < 255 ? "Opacidad " + Math.round(l.opacity * 100f / 255f) + " %"
-                : l.lineArt ? "Sólo líneas"
-                : l.removeBg || l.manual != null ? "Sin fondo" : "";
+        String sub = subtitulo(l);
         if (!sub.isEmpty()) textos.addView(Tema.texto(c, sub, 12.5f, Tema.SUAVE));
         r.addView(textos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -155,6 +155,30 @@ public final class PanelCapas extends Hoja {
         lp.bottomMargin = dp(4);
         r.setLayoutParams(lp);
         return r;
+    }
+
+    /** Estado de la capa en pocas palabras. */
+    private static String subtitulo(Layer l) {
+        if (!l.visible) return "Oculta";
+        String s;
+        if (l.esTexto()) {
+            String t = l.texto.texto.replace('\n', ' ').trim();
+            if (t.length() > 24) t = t.substring(0, 23) + "…";
+            s = l.name != null && l.name.startsWith("Emoji") ? "Emoji" : "Texto · «" + t + "»";
+        } else if (io.github.dantendan.calco.Editor.esFranja(l)) {
+            s = "Franja de color";
+        } else if (l.flat) {
+            s = "Capas colapsadas";
+        } else {
+            int nivel = Editor.nivelFondo(l);
+            if (!l.removeBg) s = l.manual != null ? "Recortada a mano" : "Con fondo";
+            else s = "Fondo quitado · " + (nivel > 0 ? Editor.NIVELES[nivel] : "Personalizado");
+            if (l.removeBg && l.manual != null) s += " + a mano";
+            if (l.lineArt) s += " · Sólo líneas";
+            if (l.contorno > 0) s += " · Contorno";
+        }
+        if (l.opacity < 255) s += " · " + Math.round(l.opacity * 100f / 255f) + " %";
+        return s;
     }
 
     private Bitmap miniatura(Bitmap b) {

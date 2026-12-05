@@ -45,6 +45,20 @@ public final class Exportador {
 
     /** Imagen final del formato pedido (null si no hay nada visible). */
     public static Bitmap render(TracingView lienzo, int formato) {
+        return render(lienzo, formato, true);
+    }
+
+    /** Igual, con el contorno blanco del sticker a elegir. */
+    public static Bitmap render(TracingView lienzo, int formato, boolean contornoSticker) {
+        try {
+            return renderInterno(lienzo, formato, contornoSticker);
+        } catch (OutOfMemoryError e) {
+            // Sin memoria: quien llama lo trata como «no se pudo» en vez de cerrarse.
+            return null;
+        }
+    }
+
+    private static Bitmap renderInterno(TracingView lienzo, int formato, boolean contornoSticker) {
         switch (formato) {
             case PNG_TRANSPARENTE:
                 return lienzo.renderComposite(false, true, true);
@@ -54,9 +68,11 @@ public final class Exportador {
             case STICKER: {
                 Bitmap composite = lienzo.renderComposite(false, true, false);
                 if (composite == null) return null;
-                Bitmap s = StickerManager.vistaPrevia(composite);
-                composite.recycle();
-                return s;
+                try {
+                    return StickerManager.vistaPrevia(composite, contornoSticker);
+                } finally {
+                    composite.recycle();
+                }
             }
             default:
                 return null;

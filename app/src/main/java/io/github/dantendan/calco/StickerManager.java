@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -21,86 +22,336 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.regex.Pattern;
 
 /**
- * Genera stickers WebP 512×512 recortados al dibujo y mantiene el paquete
- * de stickers que WhatsApp importa mediante StickerContentProvider.
+ * Stickers de WhatsApp: genera WebP de 512×512 recortados al dibujo y guarda
+ * hasta {@link #MAX_PAQUETES} paquetes, que StickerContentProvider sirve.
+ *
+ * Disco (en files/stickers):
+ *   paquetes.json          índice con el orden de los paquetes
+ *   &lt;id&gt;/pack.json       nombre, versión y stickers propios del paquete
+ *   &lt;id&gt;/s_*.webp        stickers propios
+ *   &lt;id&gt;/base_*.webp     rellenos de Punto (solo se sirven si hay menos de 3 propios)
+ *   &lt;id&gt;/tray.png        icono de bandeja de 96×96
+ *
+ * Toda lectura y escritura va bajo el monitor de StickerManager.class y cada
+ * fichero se escribe a un .tmp y se renombra encima (atómico).
  */
 public final class StickerManager {
 
-    public static final String PACK_ID = "calco";
-    public static final String PACK_NAME = "Calco";
     public static final String AUTHORITY_SUFFIX = ".stickercontentprovider";
+    /** Identificador del paquete de las versiones 1.0–1.3 (se conserva al migrar). */
+    public static final String ID_ANTIGUO = "calco";
+
+    public static final int MAX_PAQUETES = 10;
+    public static final int MAX_STICKERS = 30;
+    public static final int MIN_STICKERS = 3;
 
     private static final int SIZE = 512;
     private static final int TRAY_SIZE = 96;
     private static final int MAX_STICKER_BYTES = 100 * 1024;
-    private static final int MAX_STICKERS = 30;
+    private static final int MAX_TRAY_BYTES = 50 * 1024;
+    /** Contorno blanco del sticker a 512 px, como recomienda WhatsApp. */
+    private static final float CONTORNO_STICKER = 8f;
 
-    /** Rellenos (Punto) para llegar al mínimo de 3 stickers que pide WhatsApp. */
+    private static final Pattern ID = Pattern.compile("[a-z0-9_]{1,32}");
+    private static final Pattern FICHERO = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}\\.(webp|png)");
+
     private static final String[] RELLENOS = {"base_punto_emocion.webp", "base_punto_picaro.webp"};
     private static final String[] RELLENO_EMOJI = {"🤩", "😉"};
     private static final String[] RELLENO_TEXTO = {"Punto emocionado", "Punto pícaro"};
     private static final int[] RELLENO_RAW = {R.raw.relleno_emocion, R.raw.relleno_picaro};
-    /** Rellenos dibujados por código de versiones anteriores. */
-    private static final String[] RELLENOS_VIEJOS = {"base_pencil.webp", "base_calco.webp"};
+    private static final String TRAY = "tray.png";
+
+    private static final String TAG = "CalcoStickers";
 
     private StickerManager() {
     }
 
-    public static File stickerDir(Context context) {
-        File dir = new File(context.getFilesDir(), "stickers");
-        if (!dir.exists()) dir.mkdirs();
-        return dir;
+    /** Un sticker tal y como se sirve a WhatsApp. */
+    public static final class Sticker {
+        public final String fichero;
+        public final String[] emojis;
+        public final String texto;
+        public final boolean relleno;
+
+        Sticker(String fichero, String[] emojis, String texto, boolean relleno) {
+            this.fichero = fichero;
+            this.emojis = emojis;
+            this.texto = texto;
+            this.relleno = relleno;
+        }
     }
 
-    public static File stickerFile(Context context, String name) {
-        return new File(stickerDir(context), name);
+    /** Resumen de un paquete. */
+    public static final class Paquete {
+        public final String id;
+        public final String nombre;
+        public final int version;
+        /** Stickers propios (sin rellenos), del más nuevo al más viejo. */
+        public final List<Sticker> propios;
+
+        Paquete(String id, String nombre, int version, List<Sticker> propios) {
+            this.id = id;
+            this.nombre = nombre;
+            this.version = version;
+            this.propios = propios;
+        }
+
+        /** WhatsApp solo acepta paquetes con algún sticker propio (los rellenos completan hasta 3). */
+        public boolean publicable() {
+            return !propios.isEmpty();
+        }
+
+        public boolean lleno() {
+            return propios.size() >= MAX_STICKERS;
+        }
+
+        /** Lo que se sirve: los propios y, si son menos de 3, rellenos de Punto. */
+        public List<Sticker> servidos() {
+            List<Sticker> out = new ArrayList<>(propios);
+            for (int k = 0; k < RELLENOS.length && out.size() < MIN_STICKERS; k++) {
+                out.add(new Sticker(RELLENOS[k], new String[]{RELLENO_EMOJI[k]}, RELLENO_TEXTO[k], true));
+            }
+            return out;
+        }
     }
 
     public static String authority(Context context) {
         return context.getPackageName() + AUTHORITY_SUFFIX;
     }
 
-    /**
-     * Recorta la parte con dibujo del compuesto, crea el sticker, lo añade al
-     * paquete y devuelve true si se generó correctamente.
-     */
-    public static boolean addSticker(Context context, Bitmap composite) throws Exception {
-        if (composite == null) throw new IOException("sin imagen");
-        int[] bounds = alphaBounds(composite);
-        if (bounds == null) throw new IOException("el dibujo está vacío");
+    public static boolean idValido(String id) {
+        return id != null && ID.matcher(id).matches();
+    }
 
-        byte[] webp = renderSticker(composite, bounds);
+    public static boolean ficheroValido(String f) {
+        return f != null && FICHERO.matcher(f).matches();
+    }
+
+    private static File raiz(Context c) {
+        File dir = new File(c.getFilesDir(), "stickers");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    /** Carpeta de un paquete (sin comprobar que exista). */
+    public static File carpeta(Context c, String id) {
+        return new File(raiz(c), id);
+    }
+
+    // ------------------------------------------------------------------
+    // Consultas
+    // ------------------------------------------------------------------
+
+    /** Todos los paquetes, en orden. */
+    public static List<Paquete> paquetes(Context c) {
+        synchronized (StickerManager.class) {
+            migrar(c);
+            List<Paquete> out = new ArrayList<>();
+            for (String id : indice(c)) {
+                Paquete p = leer(c, id);
+                if (p != null) out.add(p);
+            }
+            return out;
+        }
+    }
+
+    public static Paquete paquete(Context c, String id) {
+        if (!idValido(id)) return null;
+        synchronized (StickerManager.class) {
+            migrar(c);
+            if (!indice(c).contains(id)) return null;
+            return leer(c, id);
+        }
+    }
+
+    /**
+     * Fichero de un paquete que se puede servir (sticker listado o icono), con
+     * la ruta canónica comprobada dentro de su carpeta. Null si no vale.
+     */
+    public static File ficheroServible(Context c, String id, String nombre) {
+        if (!idValido(id) || !ficheroValido(nombre)) return null;
+        synchronized (StickerManager.class) {
+            Paquete p = paquete(c, id);
+            if (p == null || !p.publicable()) return null;
+            boolean listado = TRAY.equals(nombre);
+            for (Sticker s : p.servidos()) if (s.fichero.equals(nombre)) listado = true;
+            if (!listado) return null;
+            // Sin escrituras aquí: el icono y los rellenos se generan al crear o cambiar el paquete.
+            File dir = carpeta(c, id);
+            File f = new File(dir, nombre);
+            try {
+                String base = dir.getCanonicalPath() + File.separator;
+                if (!f.getCanonicalPath().startsWith(base) || !f.isFile()) return null;
+            } catch (IOException e) {
+                return null;
+            }
+            return f;
+        }
+    }
+
+    public static String icono() {
+        return TRAY;
+    }
+
+    // ------------------------------------------------------------------
+    // Cambios
+    // ------------------------------------------------------------------
+
+    /** Crea un paquete vacío. Devuelve su id o null si ya hay 10. */
+    public static String crear(Context c, String nombre) throws IOException {
+        synchronized (StickerManager.class) {
+            migrar(c);
+            List<String> ids = indice(c);
+            if (ids.size() >= MAX_PAQUETES) return null;
+            String id;
+            int n = 0;
+            do {
+                id = "p" + Long.toString(System.currentTimeMillis(), 36) + (n == 0 ? "" : "_" + n);
+                n++;
+            } while (ids.contains(id) || carpeta(c, id).exists());
+            File dir = carpeta(c, id);
+            if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("no se pudo crear el paquete");
+            JSONObject pack = new JSONObject();
+            try {
+                pack.put("nombre", limpiarNombre(nombre));
+                pack.put("version", 1);
+                pack.put("stickers", new JSONArray());
+            } catch (Exception e) {
+                throw new IOException(e);
+            }
+            escribir(new File(dir, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+            ids.add(id);
+            guardarIndice(c, ids);
+            return id;
+        }
+    }
+
+    public static boolean renombrar(Context c, String id, String nombre) {
+        synchronized (StickerManager.class) {
+            JSONObject pack = cargarPack(c, id);
+            if (pack == null) return false;
+            try {
+                pack.put("nombre", limpiarNombre(nombre));
+                subirVersion(pack);
+                escribir(new File(carpeta(c, id), "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    /** Borra un paquete entero (primero sale del índice: nunca se sirve a medias). */
+    public static boolean borrarPaquete(Context c, String id) {
+        if (!idValido(id)) return false;
+        synchronized (StickerManager.class) {
+            List<String> ids = indice(c);
+            if (!ids.remove(id)) return false;
+            try {
+                guardarIndice(c, ids);
+            } catch (IOException e) {
+                return false;
+            }
+            File dir = carpeta(c, id);
+            //noinspection ResultOfMethodCallIgnored
+            new File(dir, "pack.json").delete();
+            File[] fs = dir.listFiles();
+            if (fs != null) for (File f : fs) //noinspection ResultOfMethodCallIgnored
+                f.delete();
+            //noinspection ResultOfMethodCallIgnored
+            dir.delete();
+            return true;
+        }
+    }
+
+    public static boolean borrarSticker(Context c, String id, String fichero) {
+        if (!ficheroValido(fichero) || fichero.startsWith("base_")) return false;
+        synchronized (StickerManager.class) {
+            JSONObject pack = cargarPack(c, id);
+            if (pack == null) return false;
+            JSONArray lista = pack.optJSONArray("stickers");
+            JSONArray nueva = new JSONArray();
+            boolean quitado = false;
+            if (lista != null) {
+                for (int i = 0; i < lista.length(); i++) {
+                    JSONObject o = lista.optJSONObject(i);
+                    if (o == null) continue;
+                    if (fichero.equals(o.optString("file"))) {
+                        quitado = true;
+                        continue;
+                    }
+                    nueva.put(o);
+                }
+            }
+            if (!quitado) return false;
+            try {
+                pack.put("stickers", nueva);
+                subirVersion(pack);
+                escribir(new File(carpeta(c, id), "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                return false;
+            }
+            //noinspection ResultOfMethodCallIgnored
+            new File(carpeta(c, id), fichero).delete();
+            Paquete p = leer(c, id);
+            if (p != null) hacerIcono(c, p);
+            return true;
+        }
+    }
+
+    /**
+     * Crea el sticker del compuesto y lo añade al principio del paquete.
+     * Lanza una excepción con un mensaje legible si no se puede.
+     */
+    public static void anadir(Context c, String id, Bitmap compuesto, String[] emojis, boolean contorno)
+            throws Exception {
+        if (compuesto == null) throw new IOException("sin imagen");
+        if (emojis == null || emojis.length < 1 || emojis.length > 3) throw new IOException("elige de 1 a 3 emojis");
+        int[] bounds = alphaBounds(compuesto);
+        if (bounds == null) throw new IOException("el dibujo está vacío");
+        byte[] webp = renderSticker(compuesto, bounds, contorno);
         if (webp == null) throw new IOException("no se pudo comprimir el sticker");
 
-        File dir = stickerDir(context);
-        // Mismo monitor que la lectura del proveedor (buildPackJson): nunca se
-        // lee un paquete a medio escribir.
         synchronized (StickerManager.class) {
-            migrar(context, dir);
+            JSONObject pack = cargarPack(c, id);
+            if (pack == null) throw new IOException("ese paquete ya no existe");
+            JSONArray lista = pack.optJSONArray("stickers");
+            if (lista == null) lista = new JSONArray();
+            if (lista.length() >= MAX_STICKERS) {
+                throw new IOException("el paquete está lleno (" + MAX_STICKERS + "): elige o crea otro");
+            }
+            File dir = carpeta(c, id);
             String base = "s_" + System.currentTimeMillis();
-            String file = base + ".webp";
-            for (int n = 1; new File(dir, file).exists(); n++) file = base + "_" + n + ".webp";
-            writeFile(new File(dir, file), webp);
-            makeTray(dir, new File(dir, file));
-            addToPack(dir, file);
+            String fichero = base + ".webp";
+            for (int n = 1; new File(dir, fichero).exists(); n++) fichero = base + "_" + n + ".webp";
+            escribir(new File(dir, fichero), webp);
 
-            JSONObject pack = loadPack(dir);
-            pack.put("version", pack.optInt("version", 1) + 1);
-            savePack(dir, pack);
+            JSONObject entrada = new JSONObject();
+            entrada.put("file", fichero);
+            JSONArray em = new JSONArray();
+            for (String e : emojis) em.put(e);
+            entrada.put("emojis", em);
+            entrada.put("text", "Sticker de Calco Studio");
+            JSONArray nueva = new JSONArray();
+            nueva.put(entrada);
+            for (int i = 0; i < lista.length(); i++) nueva.put(lista.get(i));
+            pack.put("stickers", nueva);
+            subirVersion(pack);
+            escribir(new File(dir, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+            Paquete p = leer(c, id);
+            if (p != null) hacerIcono(c, p);
         }
-        return true;
     }
 
-    /** Vista previa del sticker (512×512, recortado al dibujo) o null si está vacío. */
-    public static Bitmap vistaPrevia(Bitmap composite) {
-        int[] bounds = composite == null ? null : alphaBounds(composite);
-        if (bounds == null) return null;
-        Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-        dibujarRecorte(new Canvas(sticker), composite, bounds, 486f);
-        return sticker;
-    }
+    // ------------------------------------------------------------------
+    // WhatsApp
+    // ------------------------------------------------------------------
 
     public static boolean whatsappInstalado(Context context) {
         for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
@@ -113,246 +364,297 @@ public final class StickerManager {
         return false;
     }
 
-    public static boolean openWhatsApp(Activity activity) {
+    /** Pide a WhatsApp que añada (o actualice) un paquete. False si no está instalado. */
+    public static boolean abrirWhatsApp(Activity activity, Paquete p) {
         Intent intent = new Intent("com.whatsapp.intent.action.ENABLE_STICKER_PACK");
-        intent.putExtra("sticker_pack_id", PACK_ID);
+        intent.putExtra("sticker_pack_id", p.id);
         intent.putExtra("sticker_pack_authority", authority(activity));
-        intent.putExtra("sticker_pack_name", PACK_NAME);
+        intent.putExtra("sticker_pack_name", p.nombre);
         try {
-            activity.startActivity(intent);
+            activity.startActivityForResult(intent, 200);
             return true;
         } catch (ActivityNotFoundException | SecurityException e) {
             return false;
         }
     }
 
-    public static String metadataJson(Context context) {
-        try {
-            JSONObject root = new JSONObject();
-            root.put("android_play_store_link", "");
-            root.put("ios_app_download_link", "");
-            JSONObject pack = buildPackJson(context);
-            root.put("image_data_version", pack.optString("image_data_version", "1"));
-            root.put("sticker_packs", new JSONArray().put(pack));
-            return root.toString();
-        } catch (Exception e) {
-            return "{\"sticker_packs\":[]}";
-        }
-    }
-
-    public static String packJson(Context context) {
-        try {
-            return buildPackJson(context).toString();
-        } catch (Exception e) {
-            return "{}";
-        }
-    }
-
+    // ------------------------------------------------------------------
+    // Disco
     // ------------------------------------------------------------------
 
-    private static synchronized JSONObject buildPackJson(Context context) throws Exception {
-        migrar(context, stickerDir(context));
-        JSONObject pack = new JSONObject();
-        pack.put("identifier", PACK_ID);
-        pack.put("name", PACK_NAME);
-        pack.put("publisher", "Partida Guardada");
-        pack.put("tray_image_file", "tray.webp");
-        pack.put("publisher_email", "partida1guardada@gmail.com");
-        pack.put("publisher_website", "https://dantendan.github.io/calco-studio/");
-        pack.put("privacy_policy_website", "https://dantendan.github.io/calco-studio/");
-        pack.put("license_agreement_website", "https://dantendan.github.io/calco-studio/");
-        pack.put("animated_sticker_pack", false);
-
-        JSONObject saved = loadPack(stickerDir(context));
-        pack.put("image_data_version", String.valueOf(saved.optInt("version", 1)));
-
-        JSONArray list = saved.optJSONArray("stickers");
-        int userCount = 0;
-        if (list != null) {
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject entry = list.optJSONObject(i);
-                if (entry != null && !entry.optString("file", "").startsWith("base_")) {
-                    userCount++;
+    private static List<String> indice(Context c) {
+        List<String> out = new ArrayList<>();
+        File f = new File(raiz(c), "paquetes.json");
+        if (f.exists()) {
+            try {
+                JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                JSONArray a = o.getJSONArray("orden");
+                for (int i = 0; i < a.length(); i++) {
+                    String id = a.optString(i);
+                    if (idValido(id) && !out.contains(id) && new File(carpeta(c, id), "pack.json").isFile()) {
+                        out.add(id);
+                    }
                 }
+                return out;
+            } catch (Exception e) {
+                // Índice dañado: se aparta (no se pisa) y se reconstruye con las carpetas que hay.
+                File roto = new File(raiz(c), "paquetes.json.corrupto");
+                //noinspection ResultOfMethodCallIgnored
+                roto.delete();
+                boolean apartado = f.renameTo(roto);
+                Log.w(TAG, "paquetes.json no se puede leer; se reconstruye"
+                        + (apartado ? " (copia en paquetes.json.corrupto)" : ""), e);
             }
         }
-
-        JSONArray stickers = new JSONArray();
-        if (list != null) {
-            for (int i = 0; i < list.length(); i++) {
-                JSONObject entry = list.optJSONObject(i);
-                if (entry == null) continue;
-                String file = entry.optString("file", "");
-                if (file.isEmpty()) continue;
-                // Con 3 dibujos propios ya no hacen falta los rellenos.
-                if (userCount >= 3 && file.startsWith("base_")) continue;
-                JSONObject s = new JSONObject();
-                s.put("image_file", file);
-                s.put("emojis", entry.optJSONArray("emojis") != null
-                        ? entry.optJSONArray("emojis") : new JSONArray().put("🎨"));
-                s.put("accessibility_text", entry.optString("text", "Dibujo de Calco"));
-                stickers.put(s);
+        out = escanear(c);
+        if (!out.isEmpty()) {
+            try {
+                guardarIndice(c, out);
+            } catch (IOException e) {
+                Log.w(TAG, "no se pudo guardar el índice reconstruido", e);
             }
-        }
-        pack.put("stickers", stickers);
-        return pack;
-    }
-
-    private static void addToPack(File dir, String newFile) throws Exception {
-        JSONObject pack = loadPack(dir);
-        JSONArray old = pack.optJSONArray("stickers");
-        JSONArray now = new JSONArray();
-
-        JSONObject entry = new JSONObject();
-        entry.put("file", newFile);
-        entry.put("emojis", new JSONArray().put("✏️").put("🎨"));
-        entry.put("text", "Dibujo de Calco");
-        now.put(entry);
-
-        if (old != null) {
-            for (int i = 0; i < old.length(); i++) {
-                JSONObject o = old.optJSONObject(i);
-                if (o == null) continue;
-                String f = o.optString("file", "");
-                if (f.isEmpty() || f.equals(newFile)) continue;
-                now.put(o);
-            }
-        }
-
-        // Los dos rellenos garantizan el mínimo de 3 stickers de WhatsApp.
-        now = ensureFillerEntries(now);
-
-        // Límite de 30: quitamos primero los stickers del usuario más antiguos.
-        while (now.length() > MAX_STICKERS) {
-            int remove = -1;
-            for (int i = now.length() - 1; i >= 0; i--) {
-                String f = now.optJSONObject(i) == null ? "" : now.optJSONObject(i).optString("file", "");
-                if (!f.startsWith("base_")) {
-                    remove = i;
-                    break;
-                }
-            }
-            if (remove < 0) break;
-            now.remove(remove);
-        }
-
-        pack.put("stickers", now);
-        if (pack.optInt("version", 0) <= 0) pack.put("version", 1);
-        savePack(dir, pack);
-    }
-
-    /** Quita los rellenos viejos y garantiza los de Punto (sin duplicados). */
-    private static JSONArray ensureFillerEntries(JSONArray now) throws Exception {
-        JSONArray out = new JSONArray();
-        boolean[] tiene = new boolean[RELLENOS.length];
-        for (int i = 0; i < now.length(); i++) {
-            JSONObject o = now.optJSONObject(i);
-            if (o == null) continue;
-            String f = o.optString("file", "");
-            if (esViejo(f)) continue;
-            for (int k = 0; k < RELLENOS.length; k++) if (f.equals(RELLENOS[k])) tiene[k] = true;
-            out.put(o);
-        }
-        for (int k = 0; k < RELLENOS.length; k++) {
-            if (tiene[k]) continue;
-            JSONObject o = new JSONObject();
-            o.put("file", RELLENOS[k]);
-            o.put("emojis", new JSONArray().put(RELLENO_EMOJI[k]));
-            o.put("text", RELLENO_TEXTO[k]);
-            out.put(o);
         }
         return out;
     }
 
-    private static boolean esViejo(String f) {
-        for (String v : RELLENOS_VIEJOS) if (v.equals(f)) return true;
-        return false;
+    /** Paquetes que hay en disco (carpetas con un pack.json legible), «calco» primero y luego por antigüedad. */
+    private static List<String> escanear(Context c) {
+        List<File> dirs = new ArrayList<>();
+        File[] fs = raiz(c).listFiles();
+        if (fs != null) {
+            for (File d : fs) {
+                if (!d.isDirectory() || !idValido(d.getName())) continue;
+                File pj = new File(d, "pack.json");
+                if (!pj.isFile()) continue;
+                try {
+                    new JSONObject(new String(Files.readAllBytes(pj.toPath()), StandardCharsets.UTF_8));
+                    dirs.add(d);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        Collections.sort(dirs, (x, y) -> {
+            if (x.getName().equals(ID_ANTIGUO)) return -1;
+            if (y.getName().equals(ID_ANTIGUO)) return 1;
+            return Long.compare(x.lastModified(), y.lastModified());
+        });
+        List<String> out = new ArrayList<>();
+        for (File d : dirs) if (out.size() < MAX_PAQUETES) out.add(d.getName());
+        return out;
+    }
+
+    private static void guardarIndice(Context c, List<String> ids) throws IOException {
+        JSONArray a = new JSONArray();
+        for (String id : ids) a.put(id);
+        JSONObject o = new JSONObject();
+        try {
+            o.put("orden", a);
+        } catch (Exception e) {
+            throw new IOException(e);
+        }
+        escribir(new File(raiz(c), "paquetes.json"), o.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static JSONObject cargarPack(Context c, String id) {
+        if (!idValido(id)) return null;
+        migrar(c);
+        if (!indice(c).contains(id)) return null;
+        File f = new File(carpeta(c, id), "pack.json");
+        try {
+            return new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Paquete leer(Context c, String id) {
+        File f = new File(carpeta(c, id), "pack.json");
+        try {
+            JSONObject o = new JSONObject(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            List<Sticker> propios = new ArrayList<>();
+            JSONArray lista = o.optJSONArray("stickers");
+            if (lista != null) {
+                for (int i = 0; i < lista.length(); i++) {
+                    JSONObject e = lista.optJSONObject(i);
+                    if (e == null) continue;
+                    String fichero = e.optString("file", "");
+                    if (!ficheroValido(fichero) || fichero.startsWith("base_")) continue;
+                    if (!new File(carpeta(c, id), fichero).isFile()) continue;
+                    JSONArray em = e.optJSONArray("emojis");
+                    List<String> emojis = new ArrayList<>();
+                    if (em != null) for (int k = 0; k < em.length() && emojis.size() < 3; k++) {
+                        String s = em.optString(k, "");
+                        if (!s.isEmpty()) emojis.add(s);
+                    }
+                    if (emojis.isEmpty()) emojis.add("🎨");
+                    propios.add(new Sticker(fichero, emojis.toArray(new String[0]),
+                            e.optString("text", "Sticker de Calco Studio"), false));
+                }
+            }
+            return new Paquete(id, o.optString("nombre", "Calco"), o.optInt("version", 1), propios);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void subirVersion(JSONObject pack) throws Exception {
+        pack.put("version", pack.optInt("version", 1) + 1);
+    }
+
+    private static String limpiarNombre(String n) {
+        String s = n == null ? "" : n.replaceAll("\\p{Cntrl}", " ").trim().replaceAll("\\s+", " ");
+        if (s.isEmpty()) s = "Mis stickers";
+        // Se corta por puntos de código para no partir un emoji por la mitad.
+        if (s.codePointCount(0, s.length()) > 60) s = s.substring(0, s.offsetByCodePoints(0, 60)).trim();
+        return s;
     }
 
     /**
-     * Copia los rellenos de Punto, borra los de versiones anteriores y, si el
-     * paquete aún los nombraba, lo reescribe con una versión nueva para que
-     * WhatsApp lo recargue.
+     * Migra el paquete único de 1.0–1.3 (files/stickers/pack.json y sus webp)
+     * a files/stickers/calco/, conservando su identificador para que WhatsApp
+     * lo reconozca. Idempotente: si se corta a medias, se termina la próxima vez.
      */
-    private static synchronized void migrar(Context context, File dir) {
+    private static void migrar(Context c) {
+        File raiz = raiz(c);
+        File viejo = new File(raiz, "pack.json");
+        if (!viejo.isFile()) return;
         try {
-            for (int k = 0; k < RELLENOS.length; k++) {
-                File f = new File(dir, RELLENOS[k]);
-                if (f.exists() && f.length() > 0) continue;
-                try (InputStream in = context.getResources().openRawResource(RELLENO_RAW[k])) {
-                    ByteArrayOutputStream out = new ByteArrayOutputStream();
-                    byte[] buf = new byte[16384];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    writeFile(f, out.toByteArray());
+            File dir = carpeta(c, ID_ANTIGUO);
+            if (!dir.isDirectory() && !dir.mkdirs()) return;
+            JSONObject antiguo = new JSONObject(new String(Files.readAllBytes(viejo.toPath()), StandardCharsets.UTF_8));
+            JSONArray lista = antiguo.optJSONArray("stickers");
+            JSONArray nueva = new JSONArray();
+            if (lista != null) {
+                for (int i = 0; i < lista.length(); i++) {
+                    JSONObject o = lista.optJSONObject(i);
+                    if (o == null) continue;
+                    String f = o.optString("file", "");
+                    if (!ficheroValido(f) || f.startsWith("base_")) continue;
+                    File origen = new File(raiz, f);
+                    File destino = new File(dir, f);
+                    if (origen.isFile() && !destino.isFile() && !origen.renameTo(destino)) {
+                        // Si no se puede mover, se copia (y el original se borra al final).
+                        escribir(destino, Files.readAllBytes(origen.toPath()));
+                    }
+                    if (origen.isFile() && !destino.isFile()) {
+                        Log.w(TAG, "migración incompleta: falta " + f + "; se reintentará");
+                        return;
+                    }
+                    if (destino.isFile()) nueva.put(o);
                 }
             }
-            boolean habiaViejos = false;
-            for (String v : RELLENOS_VIEJOS) {
-                File f = new File(dir, v);
-                if (f.exists()) {
-                    habiaViejos = true;
-                    //noinspection ResultOfMethodCallIgnored
-                    f.delete();
+            JSONObject pack = new JSONObject();
+            pack.put("nombre", "Calco");
+            pack.put("version", antiguo.optInt("version", 1) + 1);
+            pack.put("stickers", nueva);
+            escribir(new File(dir, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+            List<String> ids = indice(c);
+            if (!ids.contains(ID_ANTIGUO)) ids.add(0, ID_ANTIGUO);
+            guardarIndice(c, ids);
+            // Lo último: borrar el paquete viejo (a partir de aquí la migración está hecha).
+            //noinspection ResultOfMethodCallIgnored
+            viejo.delete();
+            File[] fs = raiz.listFiles();
+            if (fs != null) {
+                for (File f : fs) {
+                    if (f.isFile() && (f.getName().endsWith(".webp") || f.getName().endsWith(".tmp"))) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                    }
                 }
             }
-            JSONObject pack = loadPack(dir);
-            JSONArray list = pack.optJSONArray("stickers");
-            boolean nombraViejos = false;
-            if (list != null) {
-                for (int i = 0; i < list.length(); i++) {
-                    JSONObject o = list.optJSONObject(i);
-                    if (o != null && esViejo(o.optString("file", ""))) nombraViejos = true;
-                }
-            }
-            if (nombraViejos || (habiaViejos && list != null)) {
-                pack.put("stickers", ensureFillerEntries(list == null ? new JSONArray() : list));
-                pack.put("version", pack.optInt("version", 1) + 1);
-                savePack(dir, pack);
-            }
+            Paquete p = leer(c, ID_ANTIGUO);
+            if (p != null) hacerIcono(c, p);
         } catch (Exception ignored) {
         }
     }
 
-    private static JSONObject loadPack(File dir) {
-        File f = new File(dir, "pack.json");
-        try {
-            if (f.exists()) {
-                byte[] data = Files.readAllBytes(f.toPath());
-                return new JSONObject(new String(data, StandardCharsets.UTF_8));
+    private static void asegurarRellenos(Context c, String id) {
+        File dir = carpeta(c, id);
+        for (int k = 0; k < RELLENOS.length; k++) {
+            File f = new File(dir, RELLENOS[k]);
+            if (f.isFile() && f.length() > 0) continue;
+            try (InputStream in = c.getResources().openRawResource(RELLENO_RAW[k])) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                escribir(f, out.toByteArray());
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
         }
-        JSONObject pack = new JSONObject();
-        try {
-            pack.put("version", 1);
-            pack.put("stickers", new JSONArray());
-        } catch (Exception ignored) {
-        }
-        return pack;
     }
 
-    private static void savePack(File dir, JSONObject pack) throws IOException {
-        writeFile(new File(dir, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
+    /** Icono de bandeja 96×96 PNG (≤50 KB) del sticker más reciente. */
+    private static void hacerIcono(Context c, Paquete p) {
+        if (p.propios.size() < MIN_STICKERS) asegurarRellenos(c, p.id);
+        File dir = carpeta(c, p.id);
+        try {
+            Bitmap src = null;
+            if (!p.propios.isEmpty()) {
+                src = BitmapFactory.decodeFile(new File(dir, p.propios.get(0).fichero).getAbsolutePath());
+            }
+            if (src == null) src = BitmapFactory.decodeResource(c.getResources(), RELLENO_RAW[0]);
+            if (src == null) return;
+            Bitmap tray = Bitmap.createBitmap(TRAY_SIZE, TRAY_SIZE, Bitmap.Config.ARGB_8888);
+            Canvas cv = new Canvas(tray);
+            Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            float scale = Math.min((TRAY_SIZE - 4f) / src.getWidth(), (TRAY_SIZE - 4f) / src.getHeight());
+            float dw = src.getWidth() * scale;
+            float dh = src.getHeight() * scale;
+            cv.drawBitmap(src, null, new RectF((TRAY_SIZE - dw) / 2f, (TRAY_SIZE - dh) / 2f,
+                    (TRAY_SIZE + dw) / 2f, (TRAY_SIZE + dh) / 2f), pt);
+            src.recycle();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            tray.compress(Bitmap.CompressFormat.PNG, 100, out);
+            tray.recycle();
+            if (out.size() <= MAX_TRAY_BYTES) escribir(new File(dir, TRAY), out.toByteArray());
+        } catch (Exception ignored) {
+        }
     }
 
     // ------------------------------------------------------------------
-    // Generación de imágenes
+    // Imágenes
     // ------------------------------------------------------------------
+
+    /** Vista previa del sticker (512×512, recortado al dibujo) o null si está vacío. */
+    public static Bitmap vistaPrevia(Bitmap compuesto, boolean contorno) {
+        int[] bounds = compuesto == null ? null : alphaBounds(compuesto);
+        if (bounds == null) return null;
+        try {
+            return componer(compuesto, bounds, contorno ? 470f : 486f, contorno);
+        } catch (OutOfMemoryError e) {
+            // Sin memoria para el contorno: al menos la vista previa sin él.
+            try {
+                return contorno ? componer(compuesto, bounds, 486f, false) : null;
+            } catch (OutOfMemoryError e2) {
+                return null;
+            }
+        }
+    }
+
+    private static Bitmap componer(Bitmap src, int[] bounds, float contenido, boolean contorno) {
+        Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+        dibujarRecorte(new Canvas(sticker), src, bounds, contenido);
+        if (!contorno) return sticker;
+        Bitmap con = ImageEngine.efectos(sticker, CONTORNO_STICKER, 0xFFFFFFFF, 0, 0f, 0f, 0, null);
+        sticker.recycle();
+        return con;
+    }
 
     private static int[] alphaBounds(Bitmap bitmap) {
         int w = bitmap.getWidth();
         int h = bitmap.getHeight();
-        int[] px = new int[w * h];
-        bitmap.getPixels(px, 0, w, 0, 0, w, h);
+        // Fila a fila: no hace falta copiar la imagen entera.
+        int[] px = new int[w];
         int minX = w;
         int minY = h;
         int maxX = -1;
         int maxY = -1;
         for (int y = 0; y < h; y++) {
-            int row = y * w;
+            bitmap.getPixels(px, 0, w, 0, y, w, 1);
             for (int x = 0; x < w; x++) {
-                if ((px[row + x] >>> 24) > 8) {
+                if ((px[x] >>> 24) > 8) {
                     if (x < minX) minX = x;
                     if (x > maxX) maxX = x;
                     if (y < minY) minY = y;
@@ -364,12 +666,11 @@ public final class StickerManager {
         return new int[]{minX, minY, maxX - minX + 1, maxY - minY + 1};
     }
 
-    private static byte[] renderSticker(Bitmap src, int[] bounds) {
-        // Si el dibujo es muy grande para 100 KB, probamos un área algo menor.
-        for (float content : new float[]{486f, 446f, 406f, 366f}) {
-            Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-            dibujarRecorte(new Canvas(sticker), src, bounds, content);
-
+    private static byte[] renderSticker(Bitmap src, int[] bounds, boolean contorno) {
+        // Si el dibujo es muy grande para 100 KB, se prueba un área algo menor.
+        float[] areas = contorno ? new float[]{470f, 430f, 390f, 350f} : new float[]{486f, 446f, 406f, 366f};
+        for (float area : areas) {
+            Bitmap sticker = componer(src, bounds, area, contorno);
             for (int quality : new int[]{92, 85, 78, 70, 60, 50}) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 sticker.compress(Bitmap.CompressFormat.WEBP, quality, out);
@@ -393,46 +694,24 @@ public final class StickerManager {
         canvas.drawBitmap(src, srcRect, dst, paint);
     }
 
-    private static byte[] encode(Bitmap bitmap, int quality) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        bitmap.compress(Bitmap.CompressFormat.WEBP, quality, out);
-        bitmap.recycle();
-        return out.toByteArray();
-    }
-
-    private static void makeTray(File dir, File sticker) {
-        try {
-            Bitmap src = BitmapFactory.decodeFile(sticker.getAbsolutePath());
-            if (src == null) return;
-            Bitmap tray = Bitmap.createBitmap(TRAY_SIZE, TRAY_SIZE, Bitmap.Config.ARGB_8888);
-            Canvas c = new Canvas(tray);
-            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-            float scale = Math.min((TRAY_SIZE - 8f) / src.getWidth(), (TRAY_SIZE - 8f) / src.getHeight());
-            float dw = src.getWidth() * scale;
-            float dh = src.getHeight() * scale;
-            RectF dst = new RectF(
-                    (TRAY_SIZE - dw) / 2f, (TRAY_SIZE - dh) / 2f,
-                    (TRAY_SIZE + dw) / 2f, (TRAY_SIZE + dh) / 2f);
-            c.drawBitmap(src, null, dst, p);
-            src.recycle();
-            writeFile(new File(dir, "tray.webp"), encode(tray, 90));
-        } catch (Exception ignored) {
-        }
-    }
-
     /** Escritura atómica: a un .tmp y después se renombra encima del destino. */
-    private static void writeFile(File file, byte[] data) throws IOException {
+    private static void escribir(File file, byte[] data) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
         File tmp = new File(parent, file.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(data);
-            out.getFD().sync();
-        }
-        if (!tmp.renameTo(file)) {
-            //noinspection ResultOfMethodCallIgnored
-            tmp.delete();
-            throw new IOException("no se pudo guardar " + file.getName());
+        boolean hecho = false;
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(data);
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(file)) throw new IOException("no se pudo guardar " + file.getName());
+            hecho = true;
+        } finally {
+            if (!hecho) {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         }
     }
 }

@@ -26,10 +26,30 @@ public final class Layer {
     public ImageEngine.ImageData data;
 
     /**
-     * Retoques de la varita a media resolución (true = borrado). Null si no
-     * hay retoques. Nunca se modifica en el sitio: cada toque crea otro array.
+     * Retoques a mano a media resolución: 0 nada, {@link #BORRADO} (varita,
+     * lazo, pincel) o {@link #CONSERVADO} (pincel «Restaurar», gana al fondo
+     * automático). Null si no hay retoques. Nunca se modifica en el sitio:
+     * cada retoque crea otro array.
      */
-    public boolean[] manual;
+    public byte[] manual;
+
+    public static final byte BORRADO = 1;
+    public static final byte CONSERVADO = 2;
+
+    /**
+     * Píxeles de {@link #source} por unidad de capa. Las imágenes van a 1; las
+     * capas de texto se dibujan más grandes al ampliar para verse nítidas.
+     */
+    public float escala = 1f;
+
+    /** Estilo si es una capa de texto (null si es una imagen). */
+    public Texto.Estilo texto;
+
+    // Contorno y sombra de la capa (pegatina). Radio y distancia en unidades de capa.
+    public int contorno;
+    public int contornoColor = 0xFFFFFFFF;
+    public int sombra;
+    public int sombraDist = 12;
 
     /** Resultado procesado que se dibuja (ARGB con transparencia). */
     public Bitmap display;
@@ -46,7 +66,8 @@ public final class Layer {
     // Ajustes propios de la capa.
     public float tolerance = 26f;
     public int feather = 1;
-    public boolean removeBg = true;
+    /** Quitar el fondo automáticamente (desde 1.4, las imágenes se abren sin quitarlo). */
+    public boolean removeBg = false;
     public boolean lineArt = false;
     public int threshold = 120;
 
@@ -74,6 +95,12 @@ public final class Layer {
         c.lineArt = lineArt;
         c.threshold = threshold;
         c.flat = flat;
+        c.escala = escala;
+        c.texto = texto;
+        c.contorno = contorno;
+        c.contornoColor = contornoColor;
+        c.sombra = sombra;
+        c.sombraDist = sombraDist;
         return c;
     }
 
@@ -85,22 +112,52 @@ public final class Layer {
         return s != null && !s.isRecycled() ? s : null;
     }
 
+    public boolean esTexto() {
+        return texto != null;
+    }
+
+    /** Bitmap base (sin contorno ni sombra) para medir la capa. */
+    private Bitmap base() {
+        Bitmap s = source;
+        if (s != null && !s.isRecycled()) return s;
+        return dibujable();
+    }
+
+    /** Ancho en unidades de capa. */
     public int width() {
-        Bitmap b = dibujable();
-        return b == null ? 0 : b.getWidth();
+        Bitmap b = base();
+        return b == null ? 0 : Math.round(b.getWidth() / escala);
     }
 
     public int height() {
-        Bitmap b = dibujable();
-        return b == null ? 0 : b.getHeight();
+        Bitmap b = base();
+        return b == null ? 0 : Math.round(b.getHeight() / escala);
+    }
+
+    /** Margen (px del dibujo) que el contorno y la sombra añaden alrededor. */
+    public int margen() {
+        Bitmap d = display;
+        if (d == null || d == source || displayKey == null) return 0;
+        return displayKey.margen();
+    }
+
+    /** Matriz con la que se dibuja {@link #display} en el documento. */
+    public void matrizDibujo(Matrix out) {
+        out.set(matrix);
+        if (escala != 1f) out.preScale(1f / escala, 1f / escala);
+        int m = margen();
+        if (m != 0) out.preTranslate(-m, -m);
     }
 
     private Bitmap cajaDe;
+    private int cajaMargen;
+    private float cajaEscala;
     private final RectF caja = new RectF();
 
     /**
-     * Rectángulo con contenido visible (alfa) en coordenadas de la capa. Se
-     * calcula una vez por bitmap dibujado; si no hay nada opaco, la imagen entera.
+     * Rectángulo con contenido visible (alfa) en unidades de capa (incluye el
+     * contorno y la sombra). Se calcula una vez por bitmap dibujado; si no hay
+     * nada opaco, la imagen entera.
      */
     public RectF contenido() {
         Bitmap b = dibujable();
@@ -109,12 +166,24 @@ public final class Layer {
             cajaDe = null;
             return caja;
         }
-        if (b == cajaDe) return caja;
+        int mg = b == display ? margen() : 0;
+        if (b == cajaDe && mg == cajaMargen && escala == cajaEscala) return caja;
         cajaDe = b;
+        cajaMargen = mg;
+        cajaEscala = escala;
+        calcularCaja(b);
+        caja.offset(-mg, -mg);
+        if (escala != 1f) {
+            caja.set(caja.left / escala, caja.top / escala, caja.right / escala, caja.bottom / escala);
+        }
+        return caja;
+    }
+
+    private void calcularCaja(Bitmap b) {
         int w = b.getWidth();
         int h = b.getHeight();
         caja.set(0, 0, w, h);
-        if (!b.hasAlpha()) return caja;
+        if (!b.hasAlpha()) return;
         int[] fila = new int[w];
         int top = -1;
         int bottom = -1;
@@ -124,7 +193,7 @@ public final class Layer {
                 break;
             }
         }
-        if (top < 0) return caja;
+        if (top < 0) return;
         for (int y = h - 1; y >= top; y--) {
             if (filaOpaca(b, fila, y, w)) {
                 bottom = y;
@@ -150,7 +219,6 @@ public final class Layer {
             if (left == 0 && right == w - 1) break;
         }
         if (right >= left) caja.set(left, top, right + 1, bottom + 1);
-        return caja;
     }
 
     private static boolean filaOpaca(Bitmap b, int[] fila, int y, int w) {

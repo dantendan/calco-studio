@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.dantendan.calco"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     signingConfigs {
@@ -39,7 +39,9 @@ android {
             isMinifyEnabled = false
             // Sin clave propia, se firma con la de depuración (solo para pruebas).
             signingConfig = signingConfigs.findByName("publicacion")
-                ?: signingConfigs.getByName("debug")
+                ?: signingConfigs.getByName("debug").also {
+                    logger.warn("Calco: sin clave de publicación; el release se firma con la de depuración")
+                }
         }
     }
 

@@ -7,12 +7,9 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Typeface;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -21,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
@@ -38,6 +36,14 @@ public final class StickerManager {
     private static final int TRAY_SIZE = 96;
     private static final int MAX_STICKER_BYTES = 100 * 1024;
     private static final int MAX_STICKERS = 30;
+
+    /** Rellenos (Punto) para llegar al mínimo de 3 stickers que pide WhatsApp. */
+    private static final String[] RELLENOS = {"base_punto_emocion.webp", "base_punto_picaro.webp"};
+    private static final String[] RELLENO_EMOJI = {"🤩", "😉"};
+    private static final String[] RELLENO_TEXTO = {"Punto emocionado", "Punto pícaro"};
+    private static final int[] RELLENO_RAW = {R.raw.relleno_emocion, R.raw.relleno_picaro};
+    /** Rellenos dibujados por código de versiones anteriores. */
+    private static final String[] RELLENOS_VIEJOS = {"base_pencil.webp", "base_calco.webp"};
 
     private StickerManager() {
     }
@@ -65,21 +71,46 @@ public final class StickerManager {
         int[] bounds = alphaBounds(composite);
         if (bounds == null) throw new IOException("el dibujo está vacío");
 
-        File dir = stickerDir(context);
-        ensureFillers(dir);
-
         byte[] webp = renderSticker(composite, bounds);
         if (webp == null) throw new IOException("no se pudo comprimir el sticker");
 
-        String file = "s_" + System.currentTimeMillis() + ".webp";
-        writeFile(new File(dir, file), webp);
-        makeTray(dir, new File(dir, file));
-        addToPack(dir, file);
+        File dir = stickerDir(context);
+        // Mismo monitor que la lectura del proveedor (buildPackJson): nunca se
+        // lee un paquete a medio escribir.
+        synchronized (StickerManager.class) {
+            migrar(context, dir);
+            String base = "s_" + System.currentTimeMillis();
+            String file = base + ".webp";
+            for (int n = 1; new File(dir, file).exists(); n++) file = base + "_" + n + ".webp";
+            writeFile(new File(dir, file), webp);
+            makeTray(dir, new File(dir, file));
+            addToPack(dir, file);
 
-        JSONObject pack = loadPack(dir);
-        pack.put("version", pack.optInt("version", 1) + 1);
-        savePack(dir, pack);
+            JSONObject pack = loadPack(dir);
+            pack.put("version", pack.optInt("version", 1) + 1);
+            savePack(dir, pack);
+        }
         return true;
+    }
+
+    /** Vista previa del sticker (512×512, recortado al dibujo) o null si está vacío. */
+    public static Bitmap vistaPrevia(Bitmap composite) {
+        int[] bounds = composite == null ? null : alphaBounds(composite);
+        if (bounds == null) return null;
+        Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
+        dibujarRecorte(new Canvas(sticker), composite, bounds, 486f);
+        return sticker;
+    }
+
+    public static boolean whatsappInstalado(Context context) {
+        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+            try {
+                context.getPackageManager().getPackageInfo(pkg, 0);
+                return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     public static boolean openWhatsApp(Activity activity) {
@@ -119,13 +150,14 @@ public final class StickerManager {
 
     // ------------------------------------------------------------------
 
-    private static JSONObject buildPackJson(Context context) throws Exception {
+    private static synchronized JSONObject buildPackJson(Context context) throws Exception {
+        migrar(context, stickerDir(context));
         JSONObject pack = new JSONObject();
         pack.put("identifier", PACK_ID);
         pack.put("name", PACK_NAME);
-        pack.put("publisher", "Calco Studio");
+        pack.put("publisher", "Partida Guardada");
         pack.put("tray_image_file", "tray.webp");
-        pack.put("publisher_email", "");
+        pack.put("publisher_email", "partida1guardada@gmail.com");
         pack.put("publisher_website", "https://dantendan.github.io/calco-studio/");
         pack.put("privacy_policy_website", "https://dantendan.github.io/calco-studio/");
         pack.put("license_agreement_website", "https://dantendan.github.io/calco-studio/");
@@ -157,7 +189,7 @@ public final class StickerManager {
                 JSONObject s = new JSONObject();
                 s.put("image_file", file);
                 s.put("emojis", entry.optJSONArray("emojis") != null
-                        ? entry.optJSONArray("emojis") : new JSONArray().put("✏️"));
+                        ? entry.optJSONArray("emojis") : new JSONArray().put("🎨"));
                 s.put("accessibility_text", entry.optString("text", "Dibujo de Calco"));
                 stickers.put(s);
             }
@@ -209,27 +241,77 @@ public final class StickerManager {
         savePack(dir, pack);
     }
 
+    /** Quita los rellenos viejos y garantiza los de Punto (sin duplicados). */
     private static JSONArray ensureFillerEntries(JSONArray now) throws Exception {
-        boolean pencil = false;
-        boolean calco = false;
+        JSONArray out = new JSONArray();
+        boolean[] tiene = new boolean[RELLENOS.length];
         for (int i = 0; i < now.length(); i++) {
             JSONObject o = now.optJSONObject(i);
             if (o == null) continue;
             String f = o.optString("file", "");
-            if (f.equals("base_pencil.webp")) pencil = true;
-            if (f.equals("base_calco.webp")) calco = true;
+            if (esViejo(f)) continue;
+            for (int k = 0; k < RELLENOS.length; k++) if (f.equals(RELLENOS[k])) tiene[k] = true;
+            out.put(o);
         }
-        if (!pencil) now.put(filler("base_pencil.webp", "✏️"));
-        if (!calco) now.put(filler("base_calco.webp", "🔒"));
-        return now;
+        for (int k = 0; k < RELLENOS.length; k++) {
+            if (tiene[k]) continue;
+            JSONObject o = new JSONObject();
+            o.put("file", RELLENOS[k]);
+            o.put("emojis", new JSONArray().put(RELLENO_EMOJI[k]));
+            o.put("text", RELLENO_TEXTO[k]);
+            out.put(o);
+        }
+        return out;
     }
 
-    private static JSONObject filler(String file, String emoji) throws Exception {
-        JSONObject o = new JSONObject();
-        o.put("file", file);
-        o.put("emojis", new JSONArray().put(emoji));
-        o.put("text", "Calco");
-        return o;
+    private static boolean esViejo(String f) {
+        for (String v : RELLENOS_VIEJOS) if (v.equals(f)) return true;
+        return false;
+    }
+
+    /**
+     * Copia los rellenos de Punto, borra los de versiones anteriores y, si el
+     * paquete aún los nombraba, lo reescribe con una versión nueva para que
+     * WhatsApp lo recargue.
+     */
+    private static synchronized void migrar(Context context, File dir) {
+        try {
+            for (int k = 0; k < RELLENOS.length; k++) {
+                File f = new File(dir, RELLENOS[k]);
+                if (f.exists() && f.length() > 0) continue;
+                try (InputStream in = context.getResources().openRawResource(RELLENO_RAW[k])) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    writeFile(f, out.toByteArray());
+                }
+            }
+            boolean habiaViejos = false;
+            for (String v : RELLENOS_VIEJOS) {
+                File f = new File(dir, v);
+                if (f.exists()) {
+                    habiaViejos = true;
+                    //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                }
+            }
+            JSONObject pack = loadPack(dir);
+            JSONArray list = pack.optJSONArray("stickers");
+            boolean nombraViejos = false;
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject o = list.optJSONObject(i);
+                    if (o != null && esViejo(o.optString("file", ""))) nombraViejos = true;
+                }
+            }
+            if (nombraViejos || (habiaViejos && list != null)) {
+                pack.put("stickers", ensureFillerEntries(list == null ? new JSONArray() : list));
+                pack.put("version", pack.optInt("version", 1) + 1);
+                savePack(dir, pack);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private static JSONObject loadPack(File dir) {
@@ -283,20 +365,10 @@ public final class StickerManager {
     }
 
     private static byte[] renderSticker(Bitmap src, int[] bounds) {
-        Rect srcRect = new Rect(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
-
         // Si el dibujo es muy grande para 100 KB, probamos un área algo menor.
         for (float content : new float[]{486f, 446f, 406f, 366f}) {
             Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-            Canvas canvas = new Canvas(sticker);
-            float scale = Math.min(content / bounds[2], content / bounds[3]);
-            float dw = bounds[2] * scale;
-            float dh = bounds[3] * scale;
-            RectF dst = new RectF(
-                    (SIZE - dw) / 2f, (SIZE - dh) / 2f,
-                    (SIZE + dw) / 2f, (SIZE + dh) / 2f);
-            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-            canvas.drawBitmap(src, srcRect, dst, paint);
+            dibujarRecorte(new Canvas(sticker), src, bounds, content);
 
             for (int quality : new int[]{92, 85, 78, 70, 60, 50}) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -311,15 +383,14 @@ public final class StickerManager {
         return null;
     }
 
-    private static void ensureFillers(File dir) throws IOException {
-        File pencil = new File(dir, "base_pencil.webp");
-        if (!pencil.exists()) {
-            writeFile(pencil, encode(drawPencil(), 90));
-        }
-        File calco = new File(dir, "base_calco.webp");
-        if (!calco.exists()) {
-            writeFile(calco, encode(drawCalco(), 90));
-        }
+    private static void dibujarRecorte(Canvas canvas, Bitmap src, int[] bounds, float content) {
+        Rect srcRect = new Rect(bounds[0], bounds[1], bounds[0] + bounds[2], bounds[1] + bounds[3]);
+        float scale = Math.min(content / bounds[2], content / bounds[3]);
+        float dw = bounds[2] * scale;
+        float dh = bounds[3] * scale;
+        RectF dst = new RectF((SIZE - dw) / 2f, (SIZE - dh) / 2f, (SIZE + dw) / 2f, (SIZE + dh) / 2f);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
+        canvas.drawBitmap(src, srcRect, dst, paint);
     }
 
     private static byte[] encode(Bitmap bitmap, int quality) {
@@ -327,54 +398,6 @@ public final class StickerManager {
         bitmap.compress(Bitmap.CompressFormat.WEBP, quality, out);
         bitmap.recycle();
         return out.toByteArray();
-    }
-
-    private static Bitmap drawPencil() {
-        Bitmap b = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        c.save();
-        c.rotate(-34f, SIZE / 2f, SIZE / 2f);
-
-        p.setColor(0xFFFFC857);
-        c.drawRoundRect(new RectF(226, 84, 286, 376), 22, 22, p);
-        p.setColor(0xFFE8A93C);
-        c.drawRoundRect(new RectF(226, 84, 286, 124), 20, 20, p);
-
-        p.setColor(0xFF1A1A1E);
-        Path tip = new Path();
-        tip.moveTo(226, 376);
-        tip.lineTo(286, 376);
-        tip.lineTo(256, 432);
-        tip.close();
-        c.drawPath(tip, p);
-
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(7);
-        p.setColor(0xFF1A1A1E);
-        c.drawRoundRect(new RectF(226, 84, 286, 376), 22, 22, p);
-        c.restore();
-        return b;
-    }
-
-    private static Bitmap drawCalco() {
-        Bitmap b = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(b);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(0xFFFFC857);
-        c.drawRoundRect(new RectF(46, 168, 466, 344), 54, 54, p);
-
-        p.setColor(0xFF17170F);
-        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        p.setTextSize(128f);
-        p.setTextAlign(Paint.Align.CENTER);
-        c.drawText("Calco", SIZE / 2f, 282f, p);
-
-        p.setColor(0xFF17170F);
-        p.setStrokeWidth(10f);
-        p.setStrokeCap(Paint.Cap.ROUND);
-        c.drawLine(150, 386, 362, 386, p);
-        return b;
     }
 
     private static void makeTray(File dir, File sticker) {
@@ -397,11 +420,19 @@ public final class StickerManager {
         }
     }
 
+    /** Escritura atómica: a un .tmp y después se renombra encima del destino. */
     private static void writeFile(File file, byte[] data) throws IOException {
         File parent = file.getParentFile();
         if (parent != null && !parent.exists()) parent.mkdirs();
-        try (FileOutputStream out = new FileOutputStream(file)) {
+        File tmp = new File(parent, file.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
             out.write(data);
+            out.getFD().sync();
+        }
+        if (!tmp.renameTo(file)) {
+            //noinspection ResultOfMethodCallIgnored
+            tmp.delete();
+            throw new IOException("no se pudo guardar " + file.getName());
         }
     }
 }

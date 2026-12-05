@@ -85,7 +85,7 @@ public class StickerContentProvider extends ContentProvider {
         String name = segments.get(2);
         if (!(STICKERS.equals(kind) || STICKERS_ASSET.equals(kind))
                 || !StickerManager.PACK_ID.equals(pack)
-                || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+                || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]*") || name.endsWith(".tmp")) {
             throw new FileNotFoundException(uri.toString());
         }
         File file = StickerManager.stickerFile(context, name);

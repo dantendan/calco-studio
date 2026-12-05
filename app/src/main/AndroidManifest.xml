@@ -51,5 +51,12 @@
             android:authorities="${applicationId}.stickercontentprovider"
             android:exported="true"
             android:grantUriPermissions="true" />
+
+        <!-- Imágenes que el usuario comparte: privado, solo con permiso por URI. -->
+        <provider
+            android:name=".CompartirProvider"
+            android:authorities="${applicationId}.compartir"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

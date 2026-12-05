@@ -1,0 +1,97 @@
+package io.github.dantendan.calco.ui;
+
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+
+import io.github.dantendan.calco.Editor;
+import io.github.dantendan.calco.R;
+
+/**
+ * Barra inferior contextual: herramientas del lienzo sin selección y de la
+ * capa con selección. Se desplaza en horizontal si no cabe.
+ */
+public final class BarraInferior {
+
+    public final FrameLayout vista;
+    private final HorizontalScrollView scroll;
+    private final LinearLayout fila;
+    private final Anfitrion a;
+    private final Context c;
+    private int modo = -1;
+    private LinearLayout rejilla;
+
+    public BarraInferior(Anfitrion anfitrion) {
+        a = anfitrion;
+        c = a.actividad();
+        vista = new FrameLayout(c);
+        vista.setBackgroundColor(Tema.BARRA);
+        vista.setElevation(Tema.dp(c, 6));
+        vista.setClickable(true);
+        scroll = new HorizontalScrollView(c);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.setFillViewport(true);
+        fila = new LinearLayout(c);
+        fila.setOrientation(LinearLayout.HORIZONTAL);
+        fila.setGravity(Gravity.CENTER);
+        fila.setPadding(Tema.dp(c, 4), Tema.dp(c, 4), Tema.dp(c, 4), Tema.dp(c, 4));
+        scroll.addView(fila, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        vista.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    public void actualizar(Editor ed) {
+        int nuevo = ed.vacio() ? 0 : ed.seleccionada() == null ? 1 : 2;
+        if (nuevo != modo) {
+            modo = nuevo;
+            construir();
+            scroll.scrollTo(0, 0);
+        }
+        if (rejilla != null) {
+            int color = a.rejilla() ? Tema.TURQUESA : Tema.TEXTO;
+            ((ImageView) rejilla.getChildAt(0)).setImageTintList(ColorStateList.valueOf(color));
+        }
+    }
+
+    private void construir() {
+        fila.removeAllViews();
+        rejilla = null;
+        Editor ed = a.editor();
+        if (modo == 2) {
+            add(R.drawable.ic_listo, "Listo", () -> ed.seleccionar(-1));
+            add(R.drawable.ic_recortar, "Recortar", () -> a.abrirHoja(new HojaRecorte(a)));
+            add(R.drawable.ic_lineas, "Líneas", () -> a.abrirHoja(new HojaLineas(a)));
+            add(R.drawable.ic_opacidad, "Opacidad", () -> a.abrirHoja(new HojaOpacidad(a)));
+            add(R.drawable.ic_girar, "Girar", ed::girarSeleccionada);
+            add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
+            add(R.drawable.ic_duplicar, "Duplicar", () -> {
+                if (!ed.duplicarSeleccionada()) a.aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
+            });
+            add(R.drawable.ic_centrar, "Centrar", ed::centrarSeleccionada);
+            add(R.drawable.ic_borrar, "Borrar", () -> {
+                ed.borrarSeleccionada();
+                a.aviso("Capa borrada", "DESHACER", a::deshacer);
+            });
+        } else {
+            add(R.drawable.ic_anadir_imagen, modo == 0 ? "Abrir" : "Añadir", a::abrirImagen);
+            if (modo == 1) {
+                add(R.drawable.ic_fondo, "Fondo", () -> a.abrirHoja(new HojaFondo(a)));
+                add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColor(a)));
+                rejilla = add(R.drawable.ic_rejilla, "Rejilla", a::alternarRejilla);
+                add(R.drawable.ic_encajar, "Encajar", () -> a.lienzo().fit());
+            }
+        }
+    }
+
+    private LinearLayout add(int icono, String texto, Runnable r) {
+        LinearLayout b = Tema.botonHerramienta(c, icono, texto, r);
+        fila.addView(b);
+        return b;
+    }
+}

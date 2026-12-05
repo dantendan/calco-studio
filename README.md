@@ -16,12 +16,15 @@ Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
 
 ## Qué hace
 
-- **Mesa de luz.** Pon una imagen, coloca un folio encima y pulsa **Bloquear**: la interfaz desaparece, el brillo sube al máximo, la pantalla no se apaga y el tacto queda desactivado para que el papel no mueva nada. Se sale pulsando **VOL+ y VOL− a la vez**.
-- **Capas.** Hasta 8 imágenes: muévelas y escálalas con el dedo, cambia su orden, su opacidad y su visibilidad, gíralas, espéjalas o fúndelas en una sola.
+- **Mesa de luz.** Pon una imagen, coloca un folio encima y pulsa el **candado**: la interfaz desaparece, el brillo sube al máximo, la pantalla no se apaga y el tacto queda desactivado para que el papel no mueva nada. Se sale pulsando **VOL+ y VOL− a la vez** o manteniendo **dos dedos quietos 3 segundos** (un anillo muestra el progreso).
+- **Capas que se tocan.** Hasta 8 imágenes. Toca una para elegirla, arrástrala para moverla y pellízcala o usa las esquinas para escalarla y girarla. Fuera de la capa, dos dedos hacen zoom; tocar un hueco la suelta y el doble toque encaja la vista.
+- **Deshacer y rehacer para todo.** Mover, escalar, girar, recortar, retoques de la varita, opacidad, fondo, color, añadir, duplicar, ordenar, borrar y colapsar capas: los últimos 30 pasos se deshacen con ↶ y se rehacen con ↷.
+- **Panel de capas.** Miniatura, nombre, ojo para ocultarla y asa ⋮⋮ para cambiar el orden arrastrando; duplicar, colapsar y vaciar el lienzo.
 - **Quitar el fondo.** Automático por capa (pensado para dibujos sobre papel y fondos lisos) y con **varita mágica** para retocar.
 - **Sólo líneas.** Convierte un dibujo en líneas de alto contraste, ideal para calcar o para stickers.
-- **Color.** Saturación, contraste, brillo e invertir colores.
-- **Exportar.** PNG con fondo, PNG transparente, JPG o **sticker para WhatsApp**: Calco Studio recorta el dibujo, lo deja en 512×512 WebP y lo añade a su propio paquete de stickers.
+- **Color.** Saturación, contraste, brillo e invertir colores; fondo blanco, negro o gris.
+- **Exportar.** Vista previa y formato PNG, PNG transparente, JPG o **sticker para WhatsApp** (512×512 WebP recortado al dibujo, en su propio paquete). Guarda en la galería, **comparte** con cualquier app o añade el sticker a WhatsApp.
+- **Fácil de usar.** Barra superior fija, herramientas abajo que cambian según lo que tengas seleccionado, paneles que dejan ver el resultado en vivo y pistas breves la primera vez.
 - **Abre desde otras apps** con «Compartir» o «Abrir con».
 
 ## Instalar
@@ -53,17 +56,21 @@ El icono se regenera con `python3 herramientas/icono.py` (necesita Pillow).
 - Java puro, sin dependencias externas. Android 8 (API 26) o superior.
 - El fondo se detecta a media resolución con un relleno desde los bordes y un color de referencia mediano; la máscara se suaviza y se aplica a resolución completa.
 - El procesado va en un hilo aparte y descarta resultados antiguos si cambias ajustes mientras trabaja.
+- El historial guarda instantáneas del documento que comparten las imágenes por referencia (nada se modifica en el sitio). Si ocupa demasiada memoria, primero suelta los resultados de los pasos viejos (se recalculan al volver) y después descarta los más antiguos.
+- Compartir usa un proveedor de contenido propio, no exportado, que solo sirve la imagen recién creada en la caché.
 - Las imágenes se cargan con la orientación EXIF corregida y un máximo de 1800 px de lado.
-- El paquete de stickers se sirve con `StickerContentProvider`. WhatsApp pide un mínimo de 3 stickers; hasta que haya tres dibujos propios, el paquete se completa con stickers de relleno.
+- El paquete de stickers se sirve con `StickerContentProvider`. WhatsApp pide un mínimo de 3 stickers; hasta que haya tres dibujos propios, el paquete se completa con dos stickers de relleno de Punto.
 
 ## Hoja de ruta
 
-- Deshacer y rehacer para todo, tocar una capa para seleccionarla y una barra de herramientas que cambia con lo seleccionado.
+- **1.3 (esta versión):** deshacer y rehacer global, manipulación directa de capas, barras nuevas, panel de capas con miniaturas y reordenación, hoja de exportar con compartir, iconos propios y la estética de Punto.
 - Texto y memes, contorno y sombra para stickers, varios paquetes.
 - Collages y un **modo automático** que propone marcos, rejillas y plantillas.
 - Mesa de luz avanzada: rejilla configurable, tamaño real en centímetros y calcar por partes.
 
 ## Créditos y licencia
 
+Un proyecto de Partida Guardada · contacto: partida1guardada@gmail.com
+
 - Código: [licencia MIT](LICENSE).
-- **Punto**, la mascota, y la fuente Lilita One tienen su propia licencia: mira [arte/LEEME.md](arte/LEEME.md).
+- **Punto**, la mascota (© Partida Guardada), y la fuente Lilita One tienen su propia licencia: mira [arte/LEEME.md](arte/LEEME.md).

@@ -1,5 +1,6 @@
 package io.github.dantendan.calco;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -15,6 +16,7 @@ import android.os.SystemClock;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
+import android.view.animation.PathInterpolator;
 
 import io.github.dantendan.calco.ui.Tema;
 
@@ -118,6 +120,24 @@ public class TracingView extends View {
     private float cursorY = -1;
     private int padTop;
     private int padBottom;
+
+    // Vista con una hoja inferior abierta (1.5.1): solo vista, no toca el documento.
+    private boolean hojaAbierta;
+    private final Matrix vistaAntes = new Matrix();
+    private boolean autoFitAntes;
+    private float fitScaleAntes;
+    private boolean realAntes;
+    private int docAnchoAntes;
+    private int docAltoAntes;
+    private int vistaAnchoAntes;
+    private int vistaAltoAntes;
+    /** El usuario hizo zoom o movió la vista con la hoja abierta: se respeta. */
+    private boolean vistaTocada;
+    private ValueAnimator animVista;
+    private final Matrix animDesde = new Matrix();
+    private final Matrix animHasta = new Matrix();
+    /** Mantener pulsado «Original»: la capa seleccionada se ve sin quitar el fondo. */
+    private boolean verOriginal;
     private Oyente oyente;
 
     // Collage: hueco que se encuadra, línea que se arrastra y foto que se lleva a otro hueco.
@@ -243,8 +263,11 @@ public class TracingView extends View {
     // ------------------------------------------------------------------
 
     public void setDocument(Document doc) {
+        pararAnimacion(false);
         document = doc;
         autoFit = true;
+        // Documento nuevo con un panel abierto: la vista guardada ya no vale.
+        if (hojaAbierta) vistaTocada = true;
         if (getWidth() > 0) fit();
         invalidate();
     }
@@ -273,6 +296,8 @@ public class TracingView extends View {
     }
 
     public void setLocked(boolean value) {
+        pararAnimacion(true);
+        if (value) verOriginal = false;
         locked = value;
         cancelarDesbloqueo();
         modo = NADA;
@@ -358,6 +383,9 @@ public class TracingView extends View {
 
     /** Muestra el dibujo a su tamaño real en la pantalla ({@code cm} de ancho). */
     public void setTamanoReal(boolean on, float cm) {
+        // Cambiar la medida con una hoja abierta es cambiar la vista a propósito:
+        // al cerrarla ya no se vuelve a la de antes.
+        if (hojaAbierta && (tamanoReal != (on && cm > 0) || (on && cm != cmAncho))) vistaTocada = true;
         tamanoReal = on && cm > 0;
         cmAncho = Math.max(1f, cm);
         parte = Math.max(0, Math.min(parte, numPartes() - 1));
@@ -375,6 +403,7 @@ public class TracingView extends View {
 
     /** Calcar por partes en hojas de {@code ancho}×{@code alto} cm (o del tamaño de la pantalla). */
     public void setPartes(boolean on, float ancho, float alto, boolean pantalla) {
+        if (hojaAbierta && partes != on) vistaTocada = true;
         partes = on;
         papelAncho = ancho;
         papelAlto = alto;
@@ -461,6 +490,7 @@ public class TracingView extends View {
     private void aplicarTamanoReal() {
         Document d = document;
         if (d == null || d.width <= 0 || getWidth() == 0) return;
+        pararAnimacion(false);
         float s = cmAncho * pxPorCm / d.width;
         viewMatrix.reset();
         viewMatrix.postScale(s, s);
@@ -524,34 +554,154 @@ public class TracingView extends View {
 
     /** Zona tapada por las barras: el encaje usa solo el hueco visible. */
     public void setRelleno(int top, int bottom) {
-        if (top == padTop && bottom == padBottom) return;
+        setRelleno(top, bottom, hojaAbierta);
+    }
+
+    /**
+     * Zona tapada por las barras y la hoja inferior. Al abrirse una hoja
+     * ({@code hoja} pasa a true) se guarda la vista y el documento se encaja,
+     * con animación, en el hueco libre; si la hoja cambia de altura se vuelve a
+     * encajar. Al cerrarla se vuelve a la vista de antes, salvo que el usuario
+     * haya hecho zoom o movido la vista mientras tanto. Con tamaño real activo
+     * no se reencaja: manda la medida en centímetros. Solo vista: no toca el
+     * documento ni el historial.
+     */
+    public void setRelleno(int top, int bottom, boolean hoja) {
+        boolean cambio = top != padTop || bottom != padBottom;
         padTop = top;
         padBottom = bottom;
-        if (autoFit) fit();
+        if (hoja && !hojaAbierta) {
+            hojaAbierta = true;
+            vistaAntes.set(animVista != null ? animHasta : viewMatrix);
+            autoFitAntes = autoFit;
+            fitScaleAntes = fitScale;
+            realAntes = tamanoReal;
+            docAnchoAntes = document == null ? 0 : document.width;
+            docAltoAntes = document == null ? 0 : document.height;
+            vistaAnchoAntes = getWidth();
+            vistaAltoAntes = getHeight();
+            vistaTocada = false;
+            if (!tamanoReal) encajarAnimado();
+            return;
+        }
+        if (!hoja && hojaAbierta) {
+            hojaAbierta = false;
+            if (tamanoReal) return;
+            Document d = document;
+            boolean vale = !vistaTocada && !realAntes && d != null
+                    && d.width == docAnchoAntes && d.height == docAltoAntes
+                    && getWidth() == vistaAnchoAntes && getHeight() == vistaAltoAntes;
+            if (vale && !autoFitAntes) {
+                fitScale = fitScaleAntes;
+                autoFit = false;
+                animarVista(vistaAntes);
+            } else if (vale || autoFit || realAntes) {
+                encajarAnimado();
+            }
+            return;
+        }
+        if (!cambio || tamanoReal) return;
+        if (hojaAbierta ? (!vistaTocada || autoFit) : autoFit) encajarAnimado();
+    }
+
+    /** La hoja inferior está abierta (el lienzo está encajado en el hueco de encima). */
+    public boolean hojaAbierta() {
+        return hojaAbierta;
     }
 
     public void fit() {
+        pararAnimacion(false);
         if (tamanoReal && document != null && document.width > 0 && getWidth() > 0) {
             aplicarTamanoReal();
             return;
         }
-        Document d = document;
-        if (d == null || d.width <= 0 || d.height <= 0 || getWidth() == 0 || getHeight() == 0) {
+        if (!calcularEncaje(viewMatrix)) {
             autoFit = true;
             return;
         }
+        autoFit = true;
+        invalidate();
+    }
+
+    /** Matriz que encaja el documento entero en el hueco visible (false si aún no se puede). */
+    private boolean calcularEncaje(Matrix out) {
+        Document d = document;
+        if (d == null || d.width <= 0 || d.height <= 0 || getWidth() == 0 || getHeight() == 0) return false;
         float m = 10f * densidad;
         float aw = getWidth() - 2 * m;
         float ah = getHeight() - padTop - padBottom - 2 * m;
-        if (ah < getHeight() * 0.3f) ah = getHeight() - 2 * m;
+        // Solo si no queda casi nada libre se usa la pantalla entera.
+        boolean entera = ah < 64f * densidad;
+        if (entera) ah = getHeight() - 2 * m;
         fitScale = Math.min(aw / d.width, ah / d.height);
         if (fitScale <= 0f) fitScale = 1f;
-        float top = ah == getHeight() - 2 * m ? m : padTop + m;
-        viewMatrix.reset();
-        viewMatrix.postScale(fitScale, fitScale);
-        viewMatrix.postTranslate((getWidth() - d.width * fitScale) / 2f,
+        float top = entera ? m : padTop + m;
+        out.reset();
+        out.postScale(fitScale, fitScale);
+        out.postTranslate((getWidth() - d.width * fitScale) / 2f,
                 top + (ah - d.height * fitScale) / 2f);
+        return true;
+    }
+
+    private void encajarAnimado() {
+        Matrix destino = new Matrix();
+        if (!calcularEncaje(destino)) return;
         autoFit = true;
+        animarVista(destino);
+    }
+
+    /** Lleva la vista a {@code destino} en unos 200 ms con una curva suave. */
+    private void animarVista(Matrix destino) {
+        pararAnimacion(false);
+        float[] a = new float[9];
+        float[] b = new float[9];
+        viewMatrix.getValues(a);
+        destino.getValues(b);
+        float dif = 0f;
+        for (int i = 0; i < 9; i++) dif = Math.max(dif, Math.abs(a[i] - b[i]) * (i == 2 || i == 5 ? 1f : 400f));
+        if (dif < 1f || getWidth() == 0 || !isAttachedToWindow()) {
+            viewMatrix.set(destino);
+            invalidate();
+            return;
+        }
+        animDesde.set(viewMatrix);
+        animHasta.set(destino);
+        float[] v = new float[9];
+        ValueAnimator an = ValueAnimator.ofFloat(0f, 1f);
+        an.setDuration(200);
+        an.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f));
+        an.addUpdateListener(x -> {
+            if (animVista != x) return;
+            float t = (float) x.getAnimatedValue();
+            for (int i = 0; i < 9; i++) v[i] = a[i] + (b[i] - a[i]) * t;
+            viewMatrix.setValues(v);
+            invalidate();
+            if (t >= 1f) {
+                animVista = null;
+                viewMatrix.set(animHasta);
+                if (oyente != null) oyente.alTerminarVista();
+            }
+        });
+        animVista = an;
+        an.start();
+    }
+
+    /** Detiene la animación de la vista; {@code alFinal}: salta a su destino. */
+    private void pararAnimacion(boolean alFinal) {
+        ValueAnimator an = animVista;
+        if (an == null) return;
+        animVista = null;
+        an.cancel();
+        if (alFinal) {
+            viewMatrix.set(animHasta);
+            invalidate();
+        }
+    }
+
+    /** Mientras se mantiene pulsado «Original»: la capa seleccionada sin quitar el fondo. */
+    public void setVerOriginal(boolean si) {
+        if (verOriginal == si) return;
+        verOriginal = si;
         invalidate();
     }
 
@@ -660,13 +810,23 @@ public class TracingView extends View {
                     dibujarCollage(canvas, layer, baseFilter, !locked);
                     continue;
                 }
-                if (!layer.visible || layer.display == null || layer.display.isRecycled()) continue;
-                paint.setColorFilter(filterFor(layer, true, true));
+                Bitmap original = verOriginal && !locked && layer == d.activeLayer() && layer.visible
+                        && !layer.esTexto() ? layer.source : null;
+                if (original != null && original.isRecycled()) original = null;
+                if (original == null
+                        && (!layer.visible || layer.display == null || layer.display.isRecycled())) continue;
+                paint.setColorFilter(original != null ? baseFilter : filterFor(layer, true, true));
                 paint.setAlpha(layer.opacity);
                 int save = canvas.save();
-                layer.matrizDibujo(tmp);
+                if (original != null) {
+                    // La original, sin máscara de fondo ni contorno (solo vista).
+                    tmp.set(layer.matrix);
+                    if (layer.escala != 1f) tmp.preScale(1f / layer.escala, 1f / layer.escala);
+                } else {
+                    layer.matrizDibujo(tmp);
+                }
                 canvas.concat(tmp);
-                canvas.drawBitmap(layer.display, 0f, 0f, paint);
+                canvas.drawBitmap(original != null ? original : layer.display, 0f, 0f, paint);
                 canvas.restoreToCount(save);
             }
             paint.setAlpha(255);
@@ -1063,6 +1223,7 @@ public class TracingView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
+        pararAnimacion(true);
         if (autoFit) fit();
     }
 
@@ -1081,6 +1242,7 @@ public class TracingView extends View {
 
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
+                pararAnimacion(true);
                 float x = e.getX();
                 float y = e.getY();
                 downX = lastX = x;
@@ -1472,6 +1634,7 @@ public class TracingView extends View {
         } else {
             viewMatrix.postTranslate(x - lastX, y - lastY);
             autoFit = false;
+            if (hojaAbierta) vistaTocada = true;
         }
         invalidate();
     }
@@ -1514,6 +1677,7 @@ public class TracingView extends View {
             applyViewScale(factor, midX, midY);
             viewMatrix.postTranslate(midX - prevMidX, midY - prevMidY);
             autoFit = false;
+            if (hojaAbierta) vistaTocada = true;
         }
         prevMidX = midX;
         prevMidY = midY;
@@ -1580,7 +1744,10 @@ public class TracingView extends View {
             return;
         } else {
             if (sel != null) oyente.alSeleccionar(-1);
-            if (doble) fit();
+            if (doble) {
+                if (hojaAbierta) vistaTocada = true;
+                fit();
+            }
         }
     }
 
@@ -1642,6 +1809,7 @@ public class TracingView extends View {
     @Override
     protected void onDetachedFromWindow() {
         cancelarDesbloqueo();
+        pararAnimacion(true);
         super.onDetachedFromWindow();
     }
 

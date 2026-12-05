@@ -53,7 +53,10 @@ public final class HojaAuto extends Hoja {
         f.addView(Tema.botonPrincipal(c, R.drawable.ic_dado, "Sorpréndeme", a::sorprender), peso(1f, dp(8)));
         f.addView(Tema.botonSecundario(c, R.drawable.ic_ajustes, "Ajustes",
                 () -> a.abrirHoja(new HojaCollage(a))), peso(1f, 0));
+        siguiente = fila();
 
+        // «Ver todas» y la ayuda: con la hoja desplegada.
+        int desde = contenido.getChildCount();
         verTodas = Tema.texto(c, "Ver todas las plantillas ▸", 14f, Tema.TURQUESA);
         verTodas.setTypeface(Tema.medio());
         verTodas.setMinHeight(dp(44));
@@ -66,11 +69,10 @@ public final class HojaAuto extends Hoja {
             scroll.scrollTo(0, 0);
         });
         contenido.addView(verTodas);
-
-        siguiente = fila();
         ayuda("Toca una propuesta para probarla: se conservan tus fotos y lo que hayas cambiado. "
                 + "Toca dos veces una foto para encuadrarla, arrástrala a otro hueco para intercambiarlas "
                 + "o arrastra la línea entre fotos para cambiar su tamaño.");
+        desplegable("auto", desde, null);
     }
 
     @Override

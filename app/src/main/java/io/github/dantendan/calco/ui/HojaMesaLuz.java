@@ -47,7 +47,12 @@ public final class HojaMesaLuz extends Hoja {
             a.previaMesa(true);
             sincronizar();
         });
+        LinearLayout f = fila();
+        f.setPadding(0, dp(12), 0, 0);
+        f.addView(Tema.botonPrincipal(c, R.drawable.ic_candado, "Bloquear y calcar", a::bloquear), peso(1f, 0));
 
+        // Tamaño real, calibración y partes: con la hoja desplegada.
+        int desde = contenido.getChildCount();
         contenido.addView(Tema.seccion(c, "Tamaño real"));
         real = Tema.interruptor(c, "Ver el dibujo a su tamaño real");
         real.setOnCheckedChangeListener((b, si) -> {
@@ -121,10 +126,9 @@ public final class HojaMesaLuz extends Hoja {
         infoPartes.setPadding(0, dp(6), 0, 0);
         contenido.addView(infoPartes);
 
-        LinearLayout f = fila();
-        f.addView(Tema.botonPrincipal(c, R.drawable.ic_candado, "Bloquear y calcar", a::bloquear), peso(1f, 0));
         ayuda("Bloqueado: VOL+ y VOL− a la vez (o dos dedos quietos 3 s) para salir. "
                 + "Con partes, VOL+ pasa a la hoja siguiente y VOL− a la anterior.");
+        desplegable("mesa", desde, null);
     }
 
     private void afinar(float d) {
@@ -148,6 +152,16 @@ public final class HojaMesaLuz extends Hoja {
         a.mesa().guardar();
         a.aplicarMesa();
         sincronizar();
+    }
+
+    /** Al compactar, la regla de calibrar (que queda plegada) se quita. */
+    @Override
+    protected void alDesplegar(boolean si) {
+        if (!si && regla) {
+            regla = false;
+            a.lienzo().setRegla(false);
+            sincronizar();
+        }
     }
 
     @Override

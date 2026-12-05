@@ -1,6 +1,9 @@
 package io.github.dantendan.calco.ui;
 
+import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -10,12 +13,13 @@ import io.github.dantendan.calco.R;
 import io.github.dantendan.calco.TracingView;
 
 /**
- * Quitar el fondo: nivel automático (No · Suave · Normal · Fuerte) con ajuste
- * fino plegado, y recorte a mano con varita, lazo y pincel.
+ * Quitar el fondo: nivel automático (No · Suave · Normal · Fuerte) y «Ver
+ * sobre» en la hoja compacta; al desplegarla, ajuste fino y recorte a mano con
+ * varita, lazo y pincel. «Original» (mantener pulsado) enseña la capa sin
+ * quitar el fondo para comparar.
  */
 public final class HojaRecorte extends Hoja {
 
-    private final TextView titulo;
     private final TextView[] niveles;
     private final TextView ajusteFino;
     private final LinearLayout fino;
@@ -35,20 +39,22 @@ public final class HojaRecorte extends Hoja {
 
     public HojaRecorte(Anfitrion anfitrion) {
         super(anfitrion, "Quitar fondo", R.drawable.ic_recortar);
-        titulo = Tema.seccion(c, "Fondo automático");
-        titulo.setPadding(0, dp(2), 0, dp(2));
-        contenido.addView(titulo);
+        botonCabecera(botonOriginal());
         niveles = Tema.filaFichas(c, contenido, Editor.NIVELES, n -> ed().setNivelFondo(n));
         for (TextView t : niveles) {
             t.setTextSize(15f);
-            t.getLayoutParams().height = dp(52);
+            t.getLayoutParams().height = dp(48);
         }
+        ((View) niveles[0].getParent()).setPadding(0, dp(2), 0, 0);
         explicacion = Tema.texto(c, "", 13f, Tema.SUAVE);
-        explicacion.setPadding(dp(2), dp(8), dp(2), dp(2));
+        explicacion.setPadding(dp(2), dp(6), dp(2), 0);
+        // Siempre dos líneas: la hoja no cambia de altura (ni el lienzo salta) al cambiar de nivel.
+        explicacion.setMinLines(2);
         contenido.addView(explicacion);
 
         // Fondo de vista previa: solo cambia lo que se ve detrás del lienzo mientras se recorta.
         LinearLayout ver = fila();
+        ver.setPadding(0, dp(4), 0, 0);
         TextView et = Tema.texto(c, "Ver sobre:", 13.5f, Tema.SUAVE);
         et.setPadding(0, 0, dp(10), 0);
         ver.addView(et);
@@ -67,6 +73,8 @@ public final class HojaRecorte extends Hoja {
         }
         marcarVista();
 
+        // Lo que sigue solo se ve con la hoja desplegada.
+        int desde = contenido.getChildCount();
         ajusteFino = Tema.texto(c, "Ajuste fino ▸", 14f, Tema.TURQUESA);
         ajusteFino.setTypeface(Tema.medio());
         ajusteFino.setMinHeight(dp(44));
@@ -98,6 +106,81 @@ public final class HojaRecorte extends Hoja {
                 () -> ed().borrarRetoques());
         f.addView(borrarRetoques, peso(1f, 0));
         ayuda("Varita: toca un color para borrarlo. Lazo: rodea una zona. Pincel: borra o restaura pintando.");
+        desplegable("recorte", desde, ver);
+    }
+
+    // ------------------------------------------------------------------
+    // Comparar con la original (mantener pulsado; solo vista)
+    // ------------------------------------------------------------------
+
+    private View botonOriginal() {
+        LinearLayout b = new LinearLayout(c);
+        b.setOrientation(LinearLayout.HORIZONTAL);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), 0, dp(12), 0);
+        b.setBackground(Tema.onda(c, Tema.PANEL2, dp(18)));
+        b.setContentDescription("Mantén pulsado para ver la original");
+        b.setTooltipText("Mantén pulsado para ver la original");
+        android.widget.ImageView iv = Tema.icono(c, R.drawable.ic_ojo, Tema.TEXTO, 20);
+        ((LinearLayout.LayoutParams) iv.getLayoutParams()).rightMargin = dp(6);
+        b.addView(iv);
+        TextView t = Tema.texto(c, "Original", 13f, Tema.TEXTO);
+        t.setTypeface(Tema.medio());
+        t.setSingleLine(true);
+        b.addView(t);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38));
+        lp.rightMargin = dp(4);
+        b.setLayoutParams(lp);
+        final long[] desde = {0};
+        b.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    desde[0] = e.getEventTime();
+                    v.setPressed(true);
+                    marcarOriginal(b, true);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    v.setPressed(false);
+                    marcarOriginal(b, false);
+                    if (e.getEventTime() - desde[0] < 250) {
+                        a.aviso("Mantén pulsado «Original» para comparar con la imagen sin recortar", null, null);
+                    }
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    v.setPressed(false);
+                    marcarOriginal(b, false);
+                    return true;
+                default:
+                    return true;
+            }
+        });
+        // Con lector de pantalla no hay «mantener»: un toque alterna la vista.
+        b.setOnClickListener(v -> marcarOriginal(b, !viendoOriginal));
+        botonOriginal = b;
+        return b;
+    }
+
+    private boolean viendoOriginal;
+    private LinearLayout botonOriginal;
+
+    /** Si la app se va a segundo plano con «Original» pulsado, vuelve el recorte. */
+    public void soltarOriginal() {
+        if (viendoOriginal && botonOriginal != null) marcarOriginal(botonOriginal, false);
+        else a.lienzo().setVerOriginal(false);
+    }
+
+    private void marcarOriginal(LinearLayout b, boolean si) {
+        viendoOriginal = si;
+        a.lienzo().setVerOriginal(si);
+        int color = si ? Tema.NARANJA : Tema.TEXTO;
+        ((android.widget.ImageView) b.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(color));
+        ((TextView) b.getChildAt(1)).setTextColor(color);
+    }
+
+    @Override
+    public void alCerrar() {
+        a.lienzo().setVerOriginal(false);
     }
 
     // ------------------------------------------------------------------
@@ -188,7 +271,6 @@ public final class HojaRecorte extends Hoja {
         if (l == null) return;
         int nivel = Editor.nivelFondo(l);
         for (int i = 0; i < niveles.length; i++) Tema.marcarFicha(c, niveles[i], nivel == i);
-        titulo.setText(nivel < 0 ? "Fondo automático · Personalizado" : "Fondo automático");
         explicacion.setText(nivel < 0 ? EXPLICA_PERSONALIZADO : EXPLICA[nivel]);
         tolerancia.poner(Math.round(l.tolerance));
         suavizado.poner(l.feather);

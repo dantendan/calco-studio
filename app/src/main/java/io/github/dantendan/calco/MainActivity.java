@@ -206,7 +206,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         View.OnLayoutChangeListener rel = (v, l, t, r, b, ol, ot, or, ob) -> actualizarRelleno();
         barraSup.vista.addOnLayoutChangeListener(rel);
         barraInf.vista.addOnLayoutChangeListener(rel);
+        // La hoja y la píldora de herramienta cambian de altura (abrir, desplegar,
+        // teclado…): el lienzo se vuelve a encajar en el hueco que queda libre.
         hojaContenedor.addOnLayoutChangeListener(rel);
+        pildora.addOnLayoutChangeListener(rel);
     }
 
     private void buildEmptyView() {
@@ -354,15 +357,30 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         return max;
     }
 
-    /** Lo que tapan las barras, para encajar el lienzo y colocar avisos y píldora. */
+    /**
+     * Lo que tapan las barras, la hoja y la píldora, para encajar el lienzo y
+     * colocar avisos y píldora. Mientras haya una hoja abierta (o una
+     * herramienta lanzada desde Quitar fondo) el lienzo se encaja con
+     * animación en el hueco libre y al cerrarla vuelve a la vista de antes.
+     */
     private void actualizarRelleno() {
         if (locked) return;
         int top = barraSup.vista.getHeight();
         int bottom;
-        if (hoja != null) bottom = hojaContenedor.getHeight();
+        boolean conHoja = hoja != null;
+        if (conHoja) bottom = hoja.vista.getHeight();
         else if (barraInf.vista.getVisibility() == View.VISIBLE) bottom = barraInf.vista.getHeight();
         else bottom = insetBottom;
-        tracing.setRelleno(top, bottom);
+        boolean conHerramienta = herramienta != TracingView.SIN_HERRAMIENTA;
+        int topLienzo = top;
+        if (conHerramienta && pildora.getVisibility() == View.VISIBLE && pildora.getHeight() > 0) {
+            topLienzo = top + dp(10) + pildora.getHeight();
+        }
+        // Una hoja recién añadida aún no tiene altura: la pondrá su primer layout.
+        if (!conHoja || bottom > 0) {
+            tracing.setRelleno(topLienzo, bottom, conHoja || (conHerramienta && herramientaDesdeRecorte));
+        }
+        if (conHoja && bottom == 0) bottom = hojaContenedor.getHeight();
         avisos.margenes(bottom, top);
         FrameLayout.LayoutParams plp = (FrameLayout.LayoutParams) pildora.getLayoutParams();
         if (plp.topMargin != top + dp(10)) {
@@ -1230,6 +1248,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         }
         quitarHoja();
         if (herramienta != TracingView.SIN_HERRAMIENTA) herramienta(TracingView.SIN_HERRAMIENTA);
+        // Sin hoja: el lienzo vuelve a su vista (setLocked termina la animación al instante).
+        actualizarRelleno();
         avisos.ocultarTodo();
         locked = true;
         volumeUpHeld = false;
@@ -1427,6 +1447,9 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     protected void onPause() {
         super.onPause();
         soltarTeclasVolumen();
+        if (hoja instanceof io.github.dantendan.calco.ui.HojaRecorte) {
+            ((io.github.dantendan.calco.ui.HojaRecorte) hoja).soltarOriginal();
+        }
     }
 
     /**

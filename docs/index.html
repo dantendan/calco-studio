@@ -11,7 +11,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#141A2E">
-<meta name="author" content="Partida Guardada">
+<meta name="author" content="Partida 1: Guardada">
 <link rel="icon" type="image/png" href="img/icono.png">
 <style>
 @font-face { font-family: "Lilita One"; src: url("fuentes/LilitaOne-Regular.ttf") format("truetype"); font-display: swap; }
@@ -145,7 +145,11 @@ kbd { background: var(--noche3); border: 1px solid #3a4670; border-bottom-width:
 .ruta .ver.prox { background: var(--noche3); color: var(--suave); }
 
 footer { padding: 50px 0 70px; text-align: center; color: var(--suave); font-size: 15px; }
-footer img { width: 64px; filter: drop-shadow(0 0 16px rgba(46,196,182,.5)); }
+footer > img { width: 64px; filter: drop-shadow(0 0 16px rgba(46,196,182,.5)); }
+.firma { display: inline-flex; align-items: center; gap: 14px; text-align: left; background: var(--noche2); border: 1px solid rgba(46,196,182,.35); border-radius: 18px; padding: 12px 20px; margin: 10px 0 6px; }
+.firma img { width: 52px; height: 52px; }
+.firma b { display: block; color: var(--texto); font-family: "Lilita One", sans-serif; font-weight: 400; font-size: 20px; }
+.firma span { font-size: 14px; }
 
 .aparece { opacity: 0; transform: translateY(24px); transition: opacity .6s ease, transform .6s ease; }
 .aparece.visto { opacity: 1; transform: none; }
@@ -302,7 +306,7 @@ footer img { width: 64px; filter: drop-shadow(0 0 16px rgba(46,196,182,.5)); }
     <img class="aparece" src="img/punto_emocion.webp" alt="Punto con ojos de estrella" style="width:220px;margin:auto;filter:drop-shadow(0 0 30px rgba(46,196,182,.5))">
     <div class="aparece">
       <h2>Te presento a Punto</h2>
-      <p style="color:var(--suave)">Punto es un pequeño espíritu de luz con un cristal de punto de guardado, y una de las mascotas de <b>Partida Guardada</b>. Ilumina tu mesa de luz, te acompaña en el icono y pronto te echará una mano dentro de la app.</p>
+      <p style="color:var(--suave)">Punto es un pequeño espíritu de luz con un cristal de punto de guardado, y una de las mascotas de <b>Partida 1: Guardada</b>. Ilumina tu mesa de luz, te acompaña en el icono y pronto te echará una mano dentro de la app.</p>
       <div class="caras">
         <img src="img/punto_idle.webp" alt="Punto contento">
         <img src="img/punto_sorpresa.webp" alt="Punto sorprendido">
@@ -330,8 +334,9 @@ footer img { width: 64px; filter: drop-shadow(0 0 16px rgba(46,196,182,.5)); }
 
 <footer>
   <img src="img/punto_picaro.webp" alt="">
-  <p><b>Calco Studio</b> es un proyecto de <b>Partida Guardada</b> · contacto: <a href="mailto:partida1guardada@gmail.com">partida1guardada@gmail.com</a></p>
-  <p>Código con licencia <a href="https://github.com/dantendan/calco-studio/blob/main/LICENSE">MIT</a> · Punto © Partida Guardada, todos los derechos reservados · fuente Lilita One (SIL OFL)</p>
+  <div class="firma"><img src="img/p1g_logo.png" alt="Logo de Partida 1: Guardada, un disquete"><div><b>Un proyecto de Partida 1: Guardada</b><span>@Partida1Guardada · Juegos que merece la pena guardar.</span></div></div>
+  <p>Contacto: <a href="mailto:partida1guardada@gmail.com">partida1guardada@gmail.com</a></p>
+  <p>Código con licencia <a href="https://github.com/dantendan/calco-studio/blob/main/LICENSE">MIT</a> · Punto © Partida 1: Guardada, todos los derechos reservados · fuentes Lilita One y Anton (SIL OFL)</p>
 </footer>
 
 <script>

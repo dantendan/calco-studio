@@ -182,6 +182,21 @@ public class TracingView extends View {
 
     private boolean globalInvert;
     private ColorMatrixColorFilter baseFilter;
+    private ColorMatrix baseMatrix;
+    private ColorMatrixColorFilter filtroVideo;
+    private int filtroVideoDe = -1;
+
+    /** Filtro del vídeo combinado con los ajustes globales de color (en caché). */
+    private ColorMatrixColorFilter filtroVideo(Clip clip, boolean ajustes) {
+        int clave = clip.filtro * 2 + (ajustes ? 1 : 0);
+        if (filtroVideo == null || filtroVideoDe != clave) {
+            ColorMatrix m = clip.matrizFiltro();
+            if (ajustes && baseMatrix != null) m.postConcat(baseMatrix);
+            filtroVideo = new ColorMatrixColorFilter(m);
+            filtroVideoDe = clave;
+        }
+        return filtroVideo;
+    }
     private ColorMatrixColorFilter lineFilter;
     private ColorMatrixColorFilter invertOnly;
 
@@ -288,6 +303,8 @@ public class TracingView extends View {
     /** Matriz global de color; el blanco de las líneas se decide al dibujar. */
     public void setAdjustments(ColorMatrix matrix, boolean invertGlobal) {
         globalInvert = invertGlobal;
+        baseMatrix = matrix == null ? null : new ColorMatrix(matrix);
+        filtroVideoDe = -1;
         baseFilter = matrix == null ? null : new ColorMatrixColorFilter(matrix);
         ColorMatrix line = matrix == null ? new ColorMatrix() : new ColorMatrix(matrix);
         line.postConcat(invertMatrix());
@@ -764,6 +781,7 @@ public class TracingView extends View {
     }
 
     private ColorMatrixColorFilter filterFor(Layer layer, boolean applyAdjustments, boolean lineColorForBg) {
+        if (layer.clip != null && layer.clip.filtro != 0) return filtroVideo(layer.clip, applyAdjustments);
         boolean lineOnDark = layer.lineArt && lineColorForBg && document != null
                 && isDark(document.bgColor) && !globalInvert;
         if (applyAdjustments) return lineOnDark ? lineFilter : baseFilter;
@@ -829,6 +847,17 @@ public class TracingView extends View {
                 paint.setColorFilter(original != null ? baseFilter : filterFor(layer, true, true));
                 paint.setAlpha(layer.opacity);
                 int save = canvas.save();
+                Bitmap vista = layer.vistaClip;
+                if (original == null && layer.clip != null && vista != null && !vista.isRecycled()) {
+                    // Vídeo reproduciéndose: el fotograma, escalado al tamaño de la portada.
+                    layer.matrizDibujo(tmp);
+                    tmp.preScale(layer.display.getWidth() / (float) vista.getWidth(),
+                            layer.display.getHeight() / (float) vista.getHeight());
+                    canvas.concat(tmp);
+                    canvas.drawBitmap(vista, 0f, 0f, paint);
+                    canvas.restoreToCount(save);
+                    continue;
+                }
                 if (original != null) {
                     // La original, sin máscara de fondo ni contorno (solo vista).
                     tmp.set(layer.matrix);

@@ -20,19 +20,21 @@ final class Composicion {
         final Matrix matriz = new Matrix();
         final ColorFilter filtro;
         final int opacidad;
+        final boolean video;
 
         Capa(Layer l, ColorFilter filtro) {
             collage = l.collage;
             emoji = l.emoji;
             efectos = emoji == null ? null : ImageEngine.clave(l);
             bitmap = l.display;
+            video = l.clip != null;
             this.filtro = filtro;
             opacidad = l.opacity;
             if (collage != null || emoji != null) matriz.set(l.matrix);
             else l.matrizDibujo(matriz);
         }
 
-        void dibujar(Canvas canvas, Paint pintura, float escala) {
+        void dibujar(Canvas canvas, Paint pintura, float escala, Bitmap fotograma) {
             pintura.setAlpha(opacidad);
             pintura.setColorFilter(filtro);
             int save = canvas.save();
@@ -54,6 +56,10 @@ final class Composicion {
                 } else {
                     EmojiCapa.dibujar(emoji.nuevoDibujo(), canvas, emoji.lado, escalaEmoji, pintura);
                 }
+            } else if (video && fotograma != null) {
+                canvas.scale(bitmap.getWidth() / (float) fotograma.getWidth(),
+                        bitmap.getHeight() / (float) fotograma.getHeight());
+                canvas.drawBitmap(fotograma, 0f, 0f, pintura);
             } else {
                 canvas.drawBitmap(bitmap, 0f, 0f, pintura);
             }
@@ -81,6 +87,25 @@ final class Composicion {
 
     Bitmap renderizar(int maxLado) {
         return dibujar(lienzo, Math.min(1f, maxLado / (float) Math.max(lienzo.width(), lienzo.height())));
+    }
+
+    /** Fotograma del vídeo usado al dibujar la capa de vídeo (null: su portada). */
+    private Bitmap fotograma;
+
+    /** Tamaño de salida con el lado mayor {@code maxLado} (sin ampliar). */
+    int[] tamano(int maxLado) {
+        float k = Math.min(1f, maxLado / (float) Math.max(lienzo.width(), lienzo.height()));
+        return new int[]{Math.max(1, Math.round(lienzo.width() * k)), Math.max(1, Math.round(lienzo.height() * k))};
+    }
+
+    /** El documento entero con este fotograma en la capa de vídeo. */
+    Bitmap renderizarCon(Bitmap fotogramaVideo, int maxLado) {
+        fotograma = fotogramaVideo;
+        try {
+            return renderizar(maxLado);
+        } finally {
+            fotograma = null;
+        }
     }
 
     /** Mide el alfa en una muestra acotada y vuelve a dibujar solo el recorte. */
@@ -126,7 +151,7 @@ final class Composicion {
             canvas.clipRect(lienzo);
             if (conFondo) canvas.drawColor(fondo);
             Paint pintura = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-            for (Capa capa : capas) capa.dibujar(canvas, pintura, escala);
+            for (Capa capa : capas) capa.dibujar(canvas, pintura, escala, fotograma);
             return resultado;
         } catch (RuntimeException | OutOfMemoryError e) {
             resultado.recycle();

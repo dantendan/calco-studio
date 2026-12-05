@@ -448,6 +448,16 @@ public final class StickerManager {
         byte[] webp = animado ? renderAnimado(compuesto, bounds, contorno, animacion)
                 : renderSticker(compuesto, bounds, contorno);
         if (webp == null) throw new IOException("no se pudo comprimir el sticker");
+        anadirWebp(c, id, webp, emojis, animado);
+    }
+
+    /** Añade un sticker ya codificado (512×512, del tipo del paquete) al principio del paquete. */
+    public static void anadirWebp(Context c, String id, byte[] webp, String[] emojis, boolean animado)
+            throws Exception {
+        if (webp == null || webp.length > (animado ? MAX_ANIMADO_BYTES : MAX_STICKER_BYTES)) {
+            throw new IOException("el sticker no cabe en el límite de WhatsApp");
+        }
+        if (emojis == null || emojis.length < 1 || emojis.length > 3) throw new IOException("elige de 1 a 3 emojis");
         if (animado) prepararRellenosAnimados(c);
 
         synchronized (StickerManager.class) {

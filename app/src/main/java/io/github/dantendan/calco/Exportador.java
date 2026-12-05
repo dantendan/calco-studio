@@ -185,6 +185,87 @@ public final class Exportador {
         }
     }
 
+    /**
+     * Copia a la galería (carpeta Calco de Imágenes) un archivo ya hecho, como
+     * un GIF. En Android 8 y 9 pide el permiso de almacenamiento si falta.
+     */
+    public void guardarArchivo(File origen, String mime, Consumer<String> aviso) {
+        if (cerrado) {
+            aviso.accept(null);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 29 && act.checkSelfPermission(
+                android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            act.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},
+                    REQ_PERMISO + 10);
+            aviso.accept("Concede el permiso y vuelve a pulsar «Guardar»");
+            return;
+        }
+        ARCHIVOS.execute(() -> {
+            String r = copiarAGaleria(origen, mime);
+            act.runOnUiThread(() -> aviso.accept(r));
+        });
+    }
+
+    private String copiarAGaleria(File origen, String mime) {
+        String nombre = origen.getName();
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, nombre);
+            values.put(MediaStore.Images.Media.MIME_TYPE, mime);
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Calco");
+            Uri uri = null;
+            try {
+                uri = act.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("inserción nula");
+                try (OutputStream os = act.getContentResolver().openOutputStream(uri);
+                     java.io.InputStream in = new java.io.FileInputStream(origen)) {
+                    if (os == null) throw new IOException("flujo nulo");
+                    copiar(in, os);
+                }
+                return "Guardado en la carpeta Calco de Imágenes";
+            } catch (Exception e) {
+                if (uri != null) {
+                    try {
+                        act.getContentResolver().delete(uri, null, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+                return "No se pudo guardar";
+            }
+        }
+        File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Calco");
+        File file = new File(dir, nombre);
+        try {
+            if (!dir.exists() && !dir.mkdirs()) return "No se pudo crear la carpeta";
+            try (FileOutputStream fos = new FileOutputStream(file);
+                 java.io.InputStream in = new java.io.FileInputStream(origen)) {
+                copiar(in, fos);
+            }
+            MediaScannerConnection.scanFile(act, new String[]{file.getAbsolutePath()}, new String[]{mime}, null);
+            return "Guardado en la carpeta Calco de Imágenes";
+        } catch (Exception e) {
+            //noinspection ResultOfMethodCallIgnored
+            file.delete();
+            return "No se pudo guardar";
+        }
+    }
+
+    private static void copiar(java.io.InputStream in, OutputStream out) throws IOException {
+        byte[] buf = new byte[1 << 16];
+        int n;
+        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+    }
+
+    /** Comparte un archivo que ya está en la carpeta de compartir (p. ej. un GIF). */
+    public void compartirArchivo(File archivo, String mime, Consumer<String> aviso) {
+        if (cerrado) {
+            aviso.accept(null);
+            return;
+        }
+        aviso.accept(abrirCompartir(archivo.getName(), mime));
+    }
+
     // ------------------------------------------------------------------
     // Compartir
     // ------------------------------------------------------------------

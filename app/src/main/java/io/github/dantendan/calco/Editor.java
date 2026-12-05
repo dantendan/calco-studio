@@ -228,7 +228,8 @@ public final class Editor implements ImageEngine.Listener {
             }
         }
         Layer layer = new Layer();
-        layer.name = "Capa " + (++secuencia);
+        layer.name = clipPendiente != null ? "Vídeo" : "Capa " + (++secuencia);
+        layer.clip = clipPendiente;
         layer.source = bitmap;
         layer.data = ImageEngine.createData(bitmap);
         if (primera) {
@@ -240,7 +241,7 @@ public final class Editor implements ImageEngine.Listener {
         doc.active = doc.layers.size() - 1;
         motor.procesar(layer);
         if (primera && lienzo != null) lienzo.fit();
-        confirmar(primera ? "Abrir imagen" : "Añadir capa");
+        confirmar(clipPendiente != null ? "Abrir vídeo" : primera ? "Abrir imagen" : "Añadir capa");
         return true;
     }
 
@@ -263,7 +264,7 @@ public final class Editor implements ImageEngine.Listener {
 
     public boolean duplicarSeleccionada() {
         Layer l = doc.activeLayer();
-        if (l == null) return false;
+        if (l == null || l.esVideo()) return false;
         if (lleno()) return false;
         Layer c = l.duplicar(l.name + " (copia)");
         float d = Math.max(doc.width, doc.height) * 0.04f;
@@ -317,7 +318,7 @@ public final class Editor implements ImageEngine.Listener {
 
     public void girarSeleccionada() {
         Layer l = doc.activeLayer();
-        if (l != null && (l.esTexto() || l.esCollage() || l.esEmoji())) {
+        if (l != null && (l.esTexto() || l.esCollage() || l.esEmoji() || l.esVideo())) {
             float[] c = centroCapa(l);
             l.matrix.postRotate(90, c[0], c[1]);
             refrescar();
@@ -328,7 +329,63 @@ public final class Editor implements ImageEngine.Listener {
     }
 
     public void espejarSeleccionada() {
+        Layer l = doc.activeLayer();
+        if (l != null && l.esVideo()) {
+            // Los fotogramas se leen del vídeo: se espeja con la matriz, no los píxeles.
+            float[] c = centroCapa(l);
+            l.matrix.postScale(-1f, 1f, c[0], c[1]);
+            refrescar();
+            confirmar("Espejar capa");
+            return;
+        }
         transformarImagen(false);
+    }
+
+    // ------------------------------------------------------------------
+    // Vídeo
+    // ------------------------------------------------------------------
+
+    /** Abre un vídeo en un lienzo nuevo: su portada es la capa y el clip la acompaña. */
+    public boolean abrirVideo(Bitmap portada, Clip clip) {
+        if (!doc.layers.isEmpty()) return false;
+        clipPendiente = clip;
+        try {
+            return anadirImagen(portada);
+        } finally {
+            clipPendiente = null;
+        }
+    }
+
+    /** Clip de la próxima capa que se añada (solo dentro de {@link #abrirVideo}). */
+    private Clip clipPendiente;
+
+    /** Captura para exportar el vídeo (en el hilo de la vista). */
+    Composicion capturarParaVideo(boolean fondo) {
+        return lienzo.capturar(fondo, true, fondo);
+    }
+
+    /** Trabajo largo de exportación en el hilo del motor, con las fuentes protegidas. */
+    <T> boolean enFondo(Composicion c, java.util.function.Supplier<T> trabajo, Consumer<T> listo) {
+        if (lienzo == null || motor.cerrado()) return false;
+        return motor.componer(c.fuentes, trabajo, listo::accept);
+    }
+
+    /** La capa de vídeo del documento, o null. */
+    public Layer capaVideo() {
+        for (Layer l : doc.layers) if (l.clip != null) return l;
+        return null;
+    }
+
+    public boolean tieneVideo() {
+        return capaVideo() != null;
+    }
+
+    /** Sustituye el clip (tramo, velocidad, orden o filtro); un paso de deshacer. */
+    public void cambiarClip(Layer l, Clip nuevo, String etiqueta) {
+        if (l == null || l.clip == null || nuevo == null) return;
+        l.clip = nuevo;
+        refrescar();
+        confirmar(etiqueta);
     }
 
     /** Gira 90° o espeja la imagen de la capa, conservando los retoques y su centro. */
@@ -380,6 +437,11 @@ public final class Editor implements ImageEngine.Listener {
      */
     public void fusionar(Consumer<Boolean> alTerminar) {
         if (lienzo == null || !doc.hasContent() || visibles() < 2) return;
+        if (tieneVideo()) {
+            // Colapsar congelaría el vídeo en su portada.
+            alTerminar.accept(false);
+            return;
+        }
         Historial.Instantanea antes = new Historial.Instantanea(doc, "");
         Composicion composicion = lienzo.capturar(false, false, true);
         boolean enCola = motor.componer(composicion.fuentes, () -> {
@@ -560,7 +622,8 @@ public final class Editor implements ImageEngine.Listener {
     /** True si alguna capa de imagen visible conserva todo su fondo. */
     public boolean hayFondoSinQuitar() {
         for (Layer l : doc.layers) {
-            if (l.visible && !l.esTexto() && !l.esCollage() && !l.esEmoji() && !l.flat && !l.removeBg && l.manual == null) return true;
+            if (l.visible && !l.esTexto() && !l.esCollage() && !l.esEmoji() && !l.esVideo() && !l.flat
+                    && !l.removeBg && l.manual == null) return true;
         }
         return false;
     }
@@ -569,7 +632,8 @@ public final class Editor implements ImageEngine.Listener {
     public void quitarFondoVisibles() {
         boolean alguna = false;
         for (Layer l : doc.layers) {
-            if (!l.visible || l.esTexto() || l.esCollage() || l.esEmoji() || l.flat || l.removeBg || l.manual != null) continue;
+            if (!l.visible || l.esTexto() || l.esCollage() || l.esEmoji() || l.esVideo() || l.flat || l.removeBg
+                    || l.manual != null) continue;
             l.removeBg = true;
             l.tolerance = NIVEL_TOLERANCIA[2];
             l.feather = NIVEL_SUAVIZADO[2];

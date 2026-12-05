@@ -280,7 +280,14 @@ public final class Texto {
         float pad = m.pad * s;
         TextPaint p = pintura(c, e, m.tamano * s);
         String t = e.visible();
-        StaticLayout l = layout(t, p, (int) Math.ceil(m.anchoTexto * s * 1.01f), e.alinear);
+        int anchoLayout = (int) Math.ceil(m.anchoTexto * s * 1.01f);
+        if (e.ancho <= 0) {
+            // El ancho del texto no crece justo en proporción al tamaño (hinting,
+            // kerning): se mide al tamaño real para que una línea nunca se parta
+            // en un espacio y su resto quede fuera del dibujo. El margen lo absorbe.
+            anchoLayout = Math.max(anchoLayout, (int) Math.ceil(anchoNatural(t, p)) + 2);
+        }
+        StaticLayout l = layout(t, p, anchoLayout, e.alinear);
         float tx = pad - (m.anchoTexto * s * 0.005f);
 
         if (e.caja) {

@@ -68,11 +68,13 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private static final int REQ_COLLAGE = 103;
     private static final int REQ_HUECO = 104;
     private static final int REQ_PAQUETE = 105;
+    private static final int REQ_VIDEO = 106;
 
     private FrameLayout root;
     private TracingView tracing;
     private Editor editor;
     private Exportador exportador;
+    private ReproductorClip reproductor;
     private BarraSuperior barraSup;
     private BarraInferior barraInf;
     private FrameLayout hojaContenedor;
@@ -133,6 +135,19 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         editor = new Editor(presupuestoHistorial());
         editor.setOyente(this);
         exportador = new Exportador(this);
+        reproductor = new ReproductorClip(this, new ReproductorClip.Oyente() {
+            @Override
+            public void refrescar() {
+                if (!destroyed) tracing.refresh();
+            }
+
+            @Override
+            public void estado(boolean cargando, boolean reproduciendo) {
+                if (hoja instanceof io.github.dantendan.calco.ui.HojaVideo) {
+                    ((io.github.dantendan.calco.ui.HojaVideo) hoja).estadoReproductor(cargando, reproduciendo);
+                }
+            }
+        });
         mesa = new MesaLuz(this);
 
         buildUi();
@@ -405,6 +420,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     public void alCambiar() {
         if (destroyed) return;
+        if (reproductor != null) reproductor.comprobar(editor.capaVideo());
         barraSup.ponerModo(modo);
         barraSup.actualizar(editor);
         barraInf.actualizar(editor);
@@ -490,6 +506,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         if (locked) return;
         if (!tracing.hasContent()) {
             aviso("No hay ninguna capa visible", null, null);
+            return;
+        }
+        if (editor.tieneVideo()) {
+            abrirHojaPrincipal(new io.github.dantendan.calco.ui.HojaGif(this, exportador));
             return;
         }
         abrirHojaPrincipal(new HojaExportar(this, exportador));
@@ -746,6 +766,18 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 }
                 modoPendiente = -1;
             }
+        } else if (requestCode == 200) {
+            // Respuesta de WhatsApp al añadir un paquete: si lo rechaza, dice por qué.
+            String err = data == null ? null : data.getStringExtra("validation_error");
+            if (resultCode != RESULT_OK && err != null) {
+                aviso("WhatsApp no aceptó el paquete: " + err, null, null);
+            }
+        } else if (requestCode == REQ_VIDEO) {
+            if (resultCode == RESULT_OK && data != null && esContent(data.getData())) {
+                cargarVideo(data.getData());
+            } else if (resultCode == RESULT_OK) {
+                aviso("No se pudo abrir el vídeo", null, null);
+            }
         } else if (requestCode == REQ_PAQUETE) {
             if (resultCode == RESULT_OK && data != null && esContent(data.getData())) {
                 importarDesde(data.getData());
@@ -766,6 +798,71 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 capaHuecoPendiente = null;
             }
         }
+    }
+
+    @Override
+    public ReproductorClip reproductor() {
+        return reproductor;
+    }
+
+    @Override
+    public void abrirVideo() {
+        if (locked) return;
+        if (!editor.vacio()) {
+            aviso("El vídeo se abre en un lienzo nuevo: vacía este primero", null, null);
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("video/*");
+        try {
+            startActivityForResult(intent, REQ_VIDEO);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+            fallback.setType("video/*");
+            try {
+                startActivityForResult(fallback, REQ_VIDEO);
+            } catch (Exception e2) {
+                aviso("No hay ninguna app para elegir vídeos", null, null);
+            }
+        }
+    }
+
+    /** Lee los datos y la portada del vídeo en un hilo y lo abre en el lienzo. */
+    private void cargarVideo(Uri uri) {
+        aviso("Abriendo el vídeo…", null, null);
+        new Thread(() -> {
+            Bitmap portada = null;
+            String error = null;
+            Video.Info info = null;
+            try {
+                info = Video.info(this, uri);
+                portada = Video.fotograma(this, uri, 0, 1080);
+            } catch (OutOfMemoryError e) {
+                error = "No hay memoria para abrir el vídeo";
+            } catch (Exception e) {
+                error = "No se pudo abrir el vídeo";
+            }
+            final Bitmap p = portada;
+            final String err = error;
+            final Video.Info datos = info;
+            runOnUiThread(() -> {
+                if (destroyed || err != null || p == null) {
+                    if (p != null) p.recycle();
+                    if (!destroyed) aviso(err != null ? err : "No se pudo abrir el vídeo", null, null);
+                    return;
+                }
+                if (!editor.abrirVideo(p, new Clip(uri, datos.duracionMs))) {
+                    p.recycle();
+                    aviso("El vídeo se abre en un lienzo nuevo: vacía este primero", null, null);
+                    return;
+                }
+                alCambiar();
+                abrirHoja(new io.github.dantendan.calco.ui.HojaVideo(this));
+                pista("video19", "Elige el tramo y pulsa «Reproducir». Con «Añadir» pones textos, "
+                        + "emojis o stickers encima, y «GIF» arriba lo exporta.");
+            });
+        }, "calco-abrir-video").start();
     }
 
     /** Solo se aceptan URIs de contenido (nada de file:// ni otros esquemas). */
@@ -838,17 +935,17 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 break;
             case MODO_STICKER: {
                 Layer l = editor.seleccionada();
-                if (l == null || l.esTexto() || l.esEmoji() || l.esCollage()) {
+                if (l == null || l.esTexto() || l.esEmoji() || l.esCollage() || l.esVideo()) {
                     for (int i = editor.numCapas() - 1; i >= 0; i--) {
                         Layer o = editor.documento().layers.get(i);
-                        if (!o.esTexto() && !o.esEmoji() && !o.esCollage() && !Editor.esFranja(o)) {
+                        if (!o.esTexto() && !o.esEmoji() && !o.esCollage() && !o.esVideo() && !Editor.esFranja(o)) {
                             editor.seleccionar(i);
                             break;
                         }
                     }
                 }
                 if (editor.seleccionada() != null && !editor.seleccionada().esTexto()
-                        && !editor.seleccionada().esEmoji()) {
+                        && !editor.seleccionada().esEmoji() && !editor.seleccionada().esVideo()) {
                     abrirHoja(new HojaRecorte(this));
                 }
                 pista("sticker15", "Elige cuánto fondo quitar y pulsa «Sticker» arriba para añadirlo a WhatsApp");
@@ -871,6 +968,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         if (locked) return;
         if (!tracing.hasContent()) {
             aviso("No hay ninguna capa visible", null, null);
+            return;
+        }
+        if (editor.tieneVideo()) {
+            abrirHojaPrincipal(new io.github.dantendan.calco.ui.HojaGif(this, exportador));
             return;
         }
         abrirHojaPrincipal(new HojaExportar(this, exportador, formato));
@@ -1018,6 +1119,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     public void autoCollage() {
         if (locked) return;
+        if (editor.tieneVideo()) {
+            aviso("Los collages son de fotos: este lienzo tiene un vídeo", null, null);
+            return;
+        }
         Layer k = editor.collageSeleccionado();
         if (k == null) k = editor.ultimoCollage();
         if (k != null) {
@@ -1606,6 +1711,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     protected void onPause() {
         super.onPause();
+        if (reproductor != null) reproductor.parar();
         soltarTeclasVolumen();
         if (hoja instanceof HojaRecorte) hoja.cancelarTemporal();
         if (hoja instanceof HojaExportar) {
@@ -1656,6 +1762,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         destroyed = true;
         actualizarCallbackAtras();
         descartarHojas();
+        reproductor.liberar();
         editor.cerrar();
         exportador.liberar();
         super.onDestroy();

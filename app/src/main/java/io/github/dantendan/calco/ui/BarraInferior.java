@@ -52,8 +52,8 @@ public final class BarraInferior {
 
     public void actualizar(Editor ed) {
         io.github.dantendan.calco.Layer sel = ed.seleccionada();
-        int nuevo = ed.vacio() ? 0 : sel == null ? 1 : sel.esTexto() ? 3 : sel.esCollage() ? 4
-                : Editor.esFranja(sel) ? 5 : sel.esEmoji() ? 6 : 2;
+        int nuevo = ed.vacio() ? 0 : sel == null ? (ed.tieneVideo() ? 8 : 1) : sel.esTexto() ? 3
+                : sel.esCollage() ? 4 : Editor.esFranja(sel) ? 5 : sel.esEmoji() ? 6 : sel.esVideo() ? 7 : 2;
         if (nuevo != modo || a.modo() != modoApp) {
             modo = nuevo;
             modoApp = a.modo();
@@ -70,7 +70,7 @@ public final class BarraInferior {
         fila.removeAllViews();
         rejilla = null;
         Editor ed = a.editor();
-        if (modo >= 2) {
+        if (modo >= 2 && modo != 8) {
             add(R.drawable.ic_listo, "Listo", () -> ed.seleccionar(-1));
             if (modo == 3) {
                 add(R.drawable.ic_editar, "Editar", () -> a.editarTexto(false));
@@ -82,6 +82,8 @@ public final class BarraInferior {
                 add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColorFranja(a)));
             } else if (modo == 6) {
                 add(R.drawable.ic_contorno, "Contorno", () -> a.abrirHoja(new HojaContorno(a)));
+            } else if (modo == 7) {
+                add(R.drawable.ic_video, "Vídeo", () -> a.abrirHoja(new HojaVideo(a)));
             } else {
                 add(R.drawable.ic_recortar, "Quitar fondo", () -> a.abrirHoja(new HojaRecorte(a)));
                 add(R.drawable.ic_contorno, "Contorno", () -> a.abrirHoja(new HojaContorno(a)));
@@ -89,10 +91,12 @@ public final class BarraInferior {
             }
             add(R.drawable.ic_opacidad, "Opacidad", () -> a.abrirHoja(new HojaOpacidad(a)));
             if (modo != 5) add(R.drawable.ic_girar, "Girar", ed::girarSeleccionada);
-            if (modo == 2) add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
-            add(R.drawable.ic_duplicar, "Duplicar", () -> {
-                if (!ed.duplicarSeleccionada()) a.aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
-            });
+            if (modo == 2 || modo == 7) add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
+            if (modo != 7) {
+                add(R.drawable.ic_duplicar, "Duplicar", () -> {
+                    if (!ed.duplicarSeleccionada()) a.aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
+                });
+            }
             add(R.drawable.ic_centrar, "Centrar", ed::centrarSeleccionada);
             add(R.drawable.ic_borrar, "Borrar", () -> {
                 ed.borrarSeleccionada();
@@ -101,16 +105,25 @@ public final class BarraInferior {
         } else {
             if (modo == 0) {
                 add(R.drawable.ic_anadir_imagen, "Abrir", a::abrirImagen);
+                add(R.drawable.ic_video, "Vídeo", a::abrirVideo);
                 return;
             }
             boolean calcar = a.modo() == Anfitrion.MODO_CALCAR;
+            if (modo == 8) {
+                // Lienzo con vídeo: lo suyo primero; el collage automático no aplica.
+                add(R.drawable.ic_video, "Vídeo", () -> {
+                    ed.seleccionar(ed.documento().layers.indexOf(ed.capaVideo()));
+                    a.abrirHoja(new HojaVideo(a));
+                });
+                add(R.drawable.ic_gif, "GIF", a::mostrarExportar);
+            }
             add(R.drawable.ic_modos, "Modo", a::mostrarModos);
             if (calcar) {
                 rejilla = add(R.drawable.ic_rejilla, "Rejilla", () -> a.abrirHoja(new HojaRejilla(a)));
                 add(R.drawable.ic_mesa_luz, "Mesa de luz", () -> a.abrirHoja(new HojaMesaLuz(a)));
             }
             add(R.drawable.ic_mas, "Añadir", a::mostrarAnadir);
-            add(R.drawable.ic_chispa, "Auto", a::autoCollage);
+            if (modo != 8) add(R.drawable.ic_chispa, "Auto", a::autoCollage);
             add(R.drawable.ic_texto, "Texto", () -> HojaAnadir.nuevoTexto(a));
             add(R.drawable.ic_meme, "Meme", () -> a.abrirHoja(new HojaMeme(a)));
             add(R.drawable.ic_lienzo, "Lienzo", () -> a.abrirHoja(new HojaLienzo(a)));

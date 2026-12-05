@@ -46,6 +46,20 @@ public final class Layer {
     /** Estilo si es una capa de texto (null si es una imagen). */
     public Texto.Estilo texto;
 
+    /**
+     * Vídeo si la capa es un vídeo: {@link #source} es su portada y los
+     * fotogramas se leen al reproducir o exportar. Se sustituye entero al
+     * cambiarlo (el historial lo guarda por identidad).
+     */
+    public Clip clip;
+
+    /** Fotograma que se ve ahora al reproducir (solo vista, fuera del historial). */
+    public volatile Bitmap vistaClip;
+
+    public boolean esVideo() {
+        return clip != null;
+    }
+
     /** Modelo si es un collage (se dibuja en vivo; no tiene bitmap propio). */
     public Collage collage;
 

@@ -112,6 +112,33 @@ public final class Inicio {
             box.addView(f, flp);
         }
 
+        // Vídeo a GIF: tarjeta ancha debajo de los cuatro modos.
+        LinearLayout gif = new LinearLayout(c);
+        gif.setOrientation(LinearLayout.HORIZONTAL);
+        gif.setGravity(Gravity.CENTER_VERTICAL);
+        gif.setPadding(dp(14), dp(10), dp(14), dp(10));
+        gif.setBackground(Tema.onda(c, Tema.PANEL, dp(20)));
+        gif.setContentDescription("GIF: de vídeo a GIF o sticker animado");
+        gif.setOnClickListener(v -> a.abrirVideo());
+        ImageView dib = new ImageView(c);
+        dib.setImageResource(R.drawable.ic_inicio_gif);
+        dib.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        gif.addView(dib, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout textos = new LinearLayout(c);
+        textos.setOrientation(LinearLayout.VERTICAL);
+        textos.setPadding(dp(12), 0, 0, 0);
+        TextView gt = Tema.texto(c, "GIF", 19f, Tema.CREMA);
+        gt.setTypeface(Tema.fuenteTitulo(c));
+        textos.addView(gt);
+        TextView gs = Tema.texto(c, "De vídeo a GIF o sticker animado, con textos y emojis", 12.5f, Tema.SUAVE);
+        gs.setMaxLines(2);
+        textos.addView(gs);
+        gif.addView(textos, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        glp.topMargin = dp(12);
+        box.addView(gif, glp);
+
         LinearLayout botones = new LinearLayout(c);
         botones.setOrientation(LinearLayout.HORIZONTAL);
         botones.setGravity(Gravity.CENTER);

@@ -32,26 +32,46 @@ public final class WebpAnimado {
         return null;
     }
 
-    @SuppressWarnings("deprecation")
     private static byte[] codificarCon(List<Bitmap> fotogramas, int[] duraciones, int calidad) {
-        int w = fotogramas.get(0).getWidth();
-        int h = fotogramas.get(0).getHeight();
+        return codificar(fotogramas.size(), fotogramas::get, false, duraciones, calidad);
+    }
+
+    /**
+     * Codifica {@code n} fotogramas que se piden de uno en uno (y se reciclan
+     * después si {@code reciclar}), a una calidad fija. Null si falla.
+     */
+    @SuppressWarnings("deprecation")
+    public static byte[] codificar(int n, java.util.function.IntFunction<Bitmap> fuente, boolean reciclar,
+                                   int[] duraciones, int calidad) {
+        if (n < 1) return null;
+        int w = -1;
+        int h = -1;
         ByteArrayOutputStream cuerpo = new ByteArrayOutputStream();
-        // VP8X: animación (0x02) y transparencia (0x10), lienzo w×h.
-        byte[] vp8x = new byte[10];
-        vp8x[0] = 0x12;
-        put24(vp8x, 4, w - 1);
-        put24(vp8x, 7, h - 1);
-        trozo(cuerpo, "VP8X", vp8x);
-        // ANIM: fondo transparente y bucle infinito (0).
-        trozo(cuerpo, "ANIM", new byte[6]);
         Bitmap.CompressFormat formato = Build.VERSION.SDK_INT >= 30
                 ? Bitmap.CompressFormat.WEBP_LOSSY : Bitmap.CompressFormat.WEBP;
-        for (int i = 0; i < fotogramas.size(); i++) {
-            Bitmap f = fotogramas.get(i);
-            if (f.getWidth() != w || f.getHeight() != h) return null;
+        for (int i = 0; i < n; i++) {
+            Bitmap f = fuente.apply(i);
+            if (f == null) return null;
             ByteArrayOutputStream out = new ByteArrayOutputStream();
-            if (!f.compress(formato, calidad, out)) return null;
+            boolean ok;
+            try {
+                if (w < 0) {
+                    w = f.getWidth();
+                    h = f.getHeight();
+                    // VP8X: animación (0x02) y transparencia (0x10), lienzo w×h.
+                    byte[] vp8x = new byte[10];
+                    vp8x[0] = 0x12;
+                    put24(vp8x, 4, w - 1);
+                    put24(vp8x, 7, h - 1);
+                    trozo(cuerpo, "VP8X", vp8x);
+                    // ANIM: fondo transparente y bucle infinito (0).
+                    trozo(cuerpo, "ANIM", new byte[6]);
+                }
+                ok = f.getWidth() == w && f.getHeight() == h && f.compress(formato, calidad, out);
+            } finally {
+                if (reciclar) f.recycle();
+            }
+            if (!ok) return null;
             List<byte[]> datos = trozosImagen(out.toByteArray());
             if (datos == null) return null;
             ByteArrayOutputStream anmf = new ByteArrayOutputStream();

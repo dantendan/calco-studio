@@ -10,6 +10,12 @@
         android:name="android.hardware.touchscreen"
         android:required="true" />
 
+    <!-- WhatsApp tiene que ver la app para leer sus paquetes de stickers (Android 11+). -->
+    <queries>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="true"
@@ -64,6 +70,7 @@
             android:name=".StickerContentProvider"
             android:authorities="${applicationId}.stickercontentprovider"
             android:exported="true"
+            android:readPermission="com.whatsapp.sticker.READ"
             android:grantUriPermissions="true" />
 
         <!-- Imágenes que el usuario comparte: privado, solo con permiso por URI. -->

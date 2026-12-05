@@ -34,6 +34,7 @@ final class Historial {
         float escala;
         final Texto.Estilo texto;
         final Collage collage;
+        final Clip clip;
         final int contorno;
         final int contornoColor;
         final int sombra;
@@ -71,6 +72,7 @@ final class Historial {
             escala = l.escala;
             texto = l.texto;
             collage = l.collage;
+            clip = l.clip;
             contorno = l.contorno;
             contornoColor = l.contornoColor;
             sombra = l.sombra;
@@ -85,6 +87,7 @@ final class Historial {
             l.escala = escala;
             l.texto = texto;
             l.collage = collage;
+            l.clip = clip;
             l.contorno = contorno;
             l.contornoColor = contornoColor;
             l.sombra = sombra;
@@ -123,7 +126,7 @@ final class Historial {
                     && plana == o.plana && Arrays.equals(matriz, o.matriz)
                     && Float.compare(escala, o.escala) == 0
                     && (texto == null ? o.texto == null : texto.equals(o.texto))
-                    && collage == o.collage
+                    && collage == o.collage && clip == o.clip
                     && contorno == o.contorno && contornoColor == o.contornoColor
                     && sombra == o.sombra && sombraDist == o.sombraDist
                     && (nombre == null ? o.nombre == null : nombre.equals(o.nombre));

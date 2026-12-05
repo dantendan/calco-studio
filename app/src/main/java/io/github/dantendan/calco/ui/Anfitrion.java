@@ -19,6 +19,12 @@ public interface Anfitrion {
     /** Abre el selector de imágenes (crea el lienzo o añade una capa). */
     void abrirImagen();
 
+    /** Elige un vídeo para convertirlo en GIF (lienzo nuevo). */
+    void abrirVideo();
+
+    /** Vista previa del vídeo en el lienzo. */
+    io.github.dantendan.calco.ReproductorClip reproductor();
+
     void bloquear();
 
     void mostrarExportar();

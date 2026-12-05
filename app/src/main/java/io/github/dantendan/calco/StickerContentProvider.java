@@ -84,9 +84,10 @@ public class StickerContentProvider extends ContentProvider {
 
     private static void fila(MatrixCursor c, StickerManager.Paquete p) {
         c.addRow(new Object[]{
-                p.id, p.nombre, "Partida Guardada", StickerManager.icono(), "", "",
+                p.id, p.nombre, "Partida 1: Guardada", StickerManager.icono(), "", "",
                 "partida1guardada@gmail.com", WEB, WEB, WEB,
-                String.valueOf(p.version), 0, 0
+                // +1 desde la 1.5: la marca cambió de nombre y WhatsApp debe refrescar el paquete.
+                String.valueOf(p.version + 1), 0, 0
         });
     }
 

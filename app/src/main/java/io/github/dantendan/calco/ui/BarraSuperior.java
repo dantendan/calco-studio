@@ -23,10 +23,13 @@ public final class BarraSuperior {
     private final ImageView rehacer;
     private final ImageView capas;
     private final ImageView candado;
-    private final View exportar;
+    private final LinearLayout exportar;
+    private final Anfitrion a;
+    private int modo = -1;
     private final ProgressBar ocupado;
 
     public BarraSuperior(Anfitrion a) {
+        this.a = a;
         Context c = a.actividad();
         vista = new LinearLayout(c);
         vista.setOrientation(LinearLayout.HORIZONTAL);
@@ -38,7 +41,7 @@ public final class BarraSuperior {
         deshacer = Tema.botonIcono(c, R.drawable.ic_deshacer, "Deshacer", a::deshacer);
         rehacer = Tema.botonIcono(c, R.drawable.ic_rehacer, "Rehacer", a::rehacer);
         capas = Tema.botonIcono(c, R.drawable.ic_capas, "Capas", a::mostrarCapas);
-        candado = Tema.botonIcono(c, R.drawable.ic_candado, "Bloquear (mesa de luz)", a::bloquear);
+        candado = Tema.botonIcono(c, R.drawable.ic_candado, "Bloquear (mesa de luz)", this::secundaria);
         vista.addView(deshacer);
         vista.addView(rehacer);
         vista.addView(capas);
@@ -55,8 +58,8 @@ public final class BarraSuperior {
         vista.addView(hueco, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
         float anchoDp = c.getResources().getConfiguration().screenWidthDp;
-        LinearLayout exp = Tema.botonPrincipal(c, anchoDp >= 400 ? R.drawable.ic_exportar : 0,
-                "Exportar", a::mostrarExportar);
+        LinearLayout exp = Tema.botonPrincipal(c, R.drawable.ic_exportar, "Exportar", this::principal);
+        if (anchoDp < 400) exp.getChildAt(0).setVisibility(View.GONE);
         exp.setPadding(Tema.dp(c, anchoDp >= 400 ? 14 : 16), 0, Tema.dp(c, 16), 0);
         LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, Tema.dp(c, 44));
@@ -75,6 +78,46 @@ public final class BarraSuperior {
         Tema.habilitar(capas, hay);
         Tema.habilitar(candado, hay);
         Tema.habilitar(exportar, hay);
+    }
+
+    /** Acción principal según el modo: Calcar bloquea; Sticker abre la exportación como sticker. */
+    private void principal() {
+        int m = a.modo();
+        if (m == Anfitrion.MODO_CALCAR) a.bloquear();
+        else if (m == Anfitrion.MODO_STICKER) a.mostrarExportar(io.github.dantendan.calco.Exportador.STICKER);
+        else a.mostrarExportar();
+    }
+
+    /** El hueco del candado: en Calcar pasa a ser Exportar. */
+    private void secundaria() {
+        if (a.modo() == Anfitrion.MODO_CALCAR) a.mostrarExportar();
+        else a.bloquear();
+    }
+
+    /** Cambia el texto e icono del botón principal según el modo. */
+    public void ponerModo(int m) {
+        if (m == modo) return;
+        modo = m;
+        int icono;
+        String texto;
+        if (m == Anfitrion.MODO_CALCAR) {
+            icono = R.drawable.ic_candado;
+            texto = "Calcar";
+        } else if (m == Anfitrion.MODO_STICKER) {
+            icono = R.drawable.ic_sticker;
+            texto = "Sticker";
+        } else {
+            icono = R.drawable.ic_exportar;
+            texto = "Exportar";
+        }
+        ((ImageView) exportar.getChildAt(0)).setImageResource(icono);
+        ((android.widget.TextView) exportar.getChildAt(1)).setText(texto);
+        exportar.setContentDescription(m == Anfitrion.MODO_CALCAR ? "Calcar: bloquear la mesa de luz"
+                : m == Anfitrion.MODO_STICKER ? "Crear sticker para WhatsApp" : "Exportar");
+        boolean calcar = m == Anfitrion.MODO_CALCAR;
+        candado.setImageResource(calcar ? R.drawable.ic_exportar : R.drawable.ic_candado);
+        candado.setContentDescription(calcar ? "Exportar" : "Bloquear (mesa de luz)");
+        candado.setTooltipText(candado.getContentDescription());
     }
 
     public void ocupado(boolean si) {

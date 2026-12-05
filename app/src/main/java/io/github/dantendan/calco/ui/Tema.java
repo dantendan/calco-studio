@@ -221,6 +221,8 @@ public final class Tema {
         private final int min;
         private final String sufijo;
         private boolean sincronizando;
+        /** Cómo se escribe el valor (por defecto, el número con su sufijo). */
+        private java.util.function.IntFunction<String> formato;
 
         public Deslizador(Context c, String titulo, int min, int max, String sufijo,
                           IntConsumer enVivo, Runnable alSoltar) {
@@ -249,7 +251,7 @@ public final class Tema {
             barra.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
                 public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    valor.setText((Deslizador.this.min + progress) + Deslizador.this.sufijo);
+                    valor.setText(rotulo(Deslizador.this.min + progress));
                     if (fromUser && !sincronizando) enVivo.accept(Deslizador.this.min + progress);
                 }
 
@@ -269,8 +271,17 @@ public final class Tema {
         public void poner(int v) {
             sincronizando = true;
             barra.setProgress(v - min);
-            valor.setText(v + sufijo);
+            valor.setText(rotulo(v));
             sincronizando = false;
+        }
+
+        public void ponerFormato(java.util.function.IntFunction<String> f) {
+            formato = f;
+            valor.setText(rotulo(min + barra.getProgress()));
+        }
+
+        private String rotulo(int v) {
+            return formato != null ? formato.apply(v) : v + sufijo;
         }
     }
 

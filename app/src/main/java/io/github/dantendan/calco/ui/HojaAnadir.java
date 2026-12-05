@@ -22,9 +22,11 @@ public final class HojaAnadir extends Hoja {
                 peso(1f, 0));
         f.addView(Tema.botonHerramienta(c, R.drawable.ic_emoji, "Emoji", () -> a.abrirHoja(new HojaEmoji(a))),
                 peso(1f, 0));
+        f.addView(Tema.botonHerramienta(c, R.drawable.ic_collage, "Collage", a::abrirCollage), peso(1f, 0));
         contenido.addView(f, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        ayuda("Cada cosa que añadas es una capa: se mueve, se escala y se gira con los dedos.");
+        ayuda("Cada cosa que añadas es una capa: se mueve, se escala y se gira con los dedos. "
+                + "Un collage cuenta como una sola capa aunque lleve hasta 9 fotos.");
     }
 
     @Override

@@ -24,6 +24,7 @@ public final class BarraInferior {
     private final Anfitrion a;
     private final Context c;
     private int modo = -1;
+    private int modoApp = -1;
     private LinearLayout rejilla;
 
     public BarraInferior(Anfitrion anfitrion) {
@@ -50,9 +51,12 @@ public final class BarraInferior {
     }
 
     public void actualizar(Editor ed) {
-        int nuevo = ed.vacio() ? 0 : ed.seleccionada() == null ? 1 : ed.seleccionada().esTexto() ? 3 : 2;
-        if (nuevo != modo) {
+        io.github.dantendan.calco.Layer sel = ed.seleccionada();
+        int nuevo = ed.vacio() ? 0 : sel == null ? 1 : sel.esTexto() ? 3 : sel.esCollage() ? 4
+                : Editor.esFranja(sel) ? 5 : 2;
+        if (nuevo != modo || a.modo() != modoApp) {
             modo = nuevo;
+            modoApp = a.modo();
             construir();
             scroll.scrollTo(0, 0);
         }
@@ -66,17 +70,23 @@ public final class BarraInferior {
         fila.removeAllViews();
         rejilla = null;
         Editor ed = a.editor();
-        if (modo == 2 || modo == 3) {
+        if (modo >= 2) {
             add(R.drawable.ic_listo, "Listo", () -> ed.seleccionar(-1));
             if (modo == 3) {
                 add(R.drawable.ic_editar, "Editar", () -> a.editarTexto(false));
+            } else if (modo == 4) {
+                add(R.drawable.ic_auto, "Plantillas", () -> a.abrirHoja(new HojaAuto(a)));
+                add(R.drawable.ic_dado, "Sorpréndeme", a::sorprender);
+                add(R.drawable.ic_ajustes, "Ajustes", () -> a.abrirHoja(new HojaCollage(a)));
+            } else if (modo == 5) {
+                add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColorFranja(a)));
             } else {
                 add(R.drawable.ic_recortar, "Quitar fondo", () -> a.abrirHoja(new HojaRecorte(a)));
                 add(R.drawable.ic_contorno, "Contorno", () -> a.abrirHoja(new HojaContorno(a)));
                 add(R.drawable.ic_lineas, "Líneas", () -> a.abrirHoja(new HojaLineas(a)));
             }
             add(R.drawable.ic_opacidad, "Opacidad", () -> a.abrirHoja(new HojaOpacidad(a)));
-            add(R.drawable.ic_girar, "Girar", ed::girarSeleccionada);
+            if (modo != 5) add(R.drawable.ic_girar, "Girar", ed::girarSeleccionada);
             if (modo == 2) add(R.drawable.ic_espejar, "Espejar", ed::espejarSeleccionada);
             add(R.drawable.ic_duplicar, "Duplicar", () -> {
                 if (!ed.duplicarSeleccionada()) a.aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
@@ -91,13 +101,23 @@ public final class BarraInferior {
                 add(R.drawable.ic_anadir_imagen, "Abrir", a::abrirImagen);
                 return;
             }
+            boolean calcar = a.modo() == Anfitrion.MODO_CALCAR;
+            add(R.drawable.ic_modos, "Modo", a::mostrarModos);
+            if (calcar) {
+                rejilla = add(R.drawable.ic_rejilla, "Rejilla", () -> a.abrirHoja(new HojaRejilla(a)));
+                add(R.drawable.ic_mesa_luz, "Mesa de luz", () -> a.abrirHoja(new HojaMesaLuz(a)));
+            }
             add(R.drawable.ic_mas, "Añadir", a::mostrarAnadir);
+            add(R.drawable.ic_auto, "Auto", a::autoCollage);
             add(R.drawable.ic_texto, "Texto", () -> HojaAnadir.nuevoTexto(a));
             add(R.drawable.ic_meme, "Meme", () -> a.abrirHoja(new HojaMeme(a)));
             add(R.drawable.ic_lienzo, "Lienzo", () -> a.abrirHoja(new HojaLienzo(a)));
             add(R.drawable.ic_fondo, "Fondo", () -> a.abrirHoja(new HojaFondo(a)));
             add(R.drawable.ic_color, "Color", () -> a.abrirHoja(new HojaColor(a)));
-            rejilla = add(R.drawable.ic_rejilla, "Rejilla", a::alternarRejilla);
+            if (!calcar) {
+                rejilla = add(R.drawable.ic_rejilla, "Rejilla", () -> a.abrirHoja(new HojaRejilla(a)));
+                add(R.drawable.ic_mesa_luz, "Mesa de luz", () -> a.abrirHoja(new HojaMesaLuz(a)));
+            }
             add(R.drawable.ic_encajar, "Encajar", () -> a.lienzo().fit());
         }
     }

@@ -33,6 +33,7 @@ final class Historial {
         ImageEngine.ImageData data;
         float escala;
         final Texto.Estilo texto;
+        final Collage collage;
         final int contorno;
         final int contornoColor;
         final int sombra;
@@ -69,6 +70,7 @@ final class Historial {
             plana = l.flat;
             escala = l.escala;
             texto = l.texto;
+            collage = l.collage;
             contorno = l.contorno;
             contornoColor = l.contornoColor;
             sombra = l.sombra;
@@ -82,6 +84,7 @@ final class Historial {
             l.manual = manual;
             l.escala = escala;
             l.texto = texto;
+            l.collage = collage;
             l.contorno = contorno;
             l.contornoColor = contornoColor;
             l.sombra = sombra;
@@ -120,6 +123,7 @@ final class Historial {
                     && plana == o.plana && Arrays.equals(matriz, o.matriz)
                     && Float.compare(escala, o.escala) == 0
                     && (texto == null ? o.texto == null : texto.equals(o.texto))
+                    && collage == o.collage
                     && contorno == o.contorno && contornoColor == o.contornoColor
                     && sombra == o.sombra && sombraDist == o.sombraDist
                     && (nombre == null ? o.nombre == null : nombre.equals(o.nombre));
@@ -317,6 +321,11 @@ final class Historial {
                 total += bytesBitmap(e.display, vistos);
                 if (e.data != null && vistos.put(e.data, Boolean.TRUE) == null) total += e.data.bytes();
                 if (e.manual != null && vistos.put(e.manual, Boolean.TRUE) == null) total += e.manual.length;
+                if (e.collage != null) {
+                    long[] t = {0};
+                    e.collage.fotosEn(vistos, t);
+                    total += t[0];
+                }
             }
         }
         return total;

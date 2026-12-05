@@ -2,7 +2,10 @@ package io.github.dantendan.calco.ui;
 
 import android.app.Activity;
 
+import android.net.Uri;
+
 import io.github.dantendan.calco.Editor;
+import io.github.dantendan.calco.MesaLuz;
 import io.github.dantendan.calco.TracingView;
 
 /** Lo que las piezas de la interfaz necesitan de la pantalla principal. */
@@ -55,4 +58,62 @@ public interface Anfitrion {
 
     /** Pista que solo se enseña la primera vez. */
     void pista(String clave, String texto);
+
+    // --- 1.5 ---
+
+    int MODO_EDITAR = 0;
+    int MODO_CALCAR = 1;
+    int MODO_STICKER = 2;
+    int MODO_MEME = 3;
+    int MODO_COLLAGE = 4;
+
+    /** Modo de trabajo (cambia la acción principal de la barra superior). */
+    int modo();
+
+    /** Cambia de modo y lanza su acción (abrir, hoja de memes, quitar fondo, collage). */
+    void elegirModo(int modo);
+
+    /** Hoja para pasar de un modo a otro. */
+    void mostrarModos();
+
+    /** Exportar con un formato elegido (p. ej. sticker). */
+    void mostrarExportar(int formato);
+
+    /** Abre una imagen ya conocida (recientes). */
+    void abrirUri(Uri uri);
+
+    /** Selector de varias fotos para un collage. */
+    void abrirCollage();
+
+    /** Collage automático: propuestas para el collage o para las fotos del lienzo. */
+    void autoCollage();
+
+    /** Sorpréndeme con el collage seleccionado. */
+    void sorprender();
+
+    /** Recarga más grandes las fotos del collage que lo necesiten. */
+    void asegurar(io.github.dantendan.calco.Collage c);
+
+    /** Encuadrar la foto de un hueco del collage seleccionado. */
+    void editarHueco(int hueco);
+
+    void salirHueco();
+
+    /** Elegir otra foto para un hueco del collage seleccionado. */
+    void cambiarFotoHueco(int hueco);
+
+    /** Fotos que esperan su collage (al dividir más de 9). */
+    int fotosPendientes();
+
+    /** Empieza el siguiente collage con las fotos pendientes. */
+    void siguienteCollage();
+
+    /** Ajustes de la mesa de luz. */
+    MesaLuz mesa();
+
+    /** Aplica al lienzo los ajustes de la mesa de luz (tras cambiarlos). */
+    void aplicarMesa();
+
+    /** Vista previa del brillo y la temperatura mientras se ajustan (null = quitarla). */
+    void previaMesa(boolean si);
 }

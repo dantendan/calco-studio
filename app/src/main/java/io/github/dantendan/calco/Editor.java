@@ -3,6 +3,7 @@ package io.github.dantendan.calco;
 import android.graphics.Bitmap;
 import android.graphics.ColorMatrix;
 import android.graphics.Matrix;
+import android.graphics.RectF;
 import android.os.Handler;
 import android.os.Looper;
 
@@ -304,7 +305,7 @@ public final class Editor implements ImageEngine.Listener {
 
     public void girarSeleccionada() {
         Layer l = doc.activeLayer();
-        if (l != null && l.esTexto()) {
+        if (l != null && (l.esTexto() || l.esCollage())) {
             float[] c = centroCapa(l);
             l.matrix.postRotate(90, c[0], c[1]);
             refrescar();
@@ -495,7 +496,7 @@ public final class Editor implements ImageEngine.Listener {
     /** True si alguna capa de imagen visible conserva todo su fondo. */
     public boolean hayFondoSinQuitar() {
         for (Layer l : doc.layers) {
-            if (l.visible && !l.esTexto() && !l.flat && !l.removeBg && l.manual == null) return true;
+            if (l.visible && !l.esTexto() && !l.esCollage() && !l.flat && !l.removeBg && l.manual == null) return true;
         }
         return false;
     }
@@ -504,7 +505,7 @@ public final class Editor implements ImageEngine.Listener {
     public void quitarFondoVisibles() {
         boolean alguna = false;
         for (Layer l : doc.layers) {
-            if (!l.visible || l.esTexto() || l.flat || l.removeBg || l.manual != null) continue;
+            if (!l.visible || l.esTexto() || l.esCollage() || l.flat || l.removeBg || l.manual != null) continue;
             l.removeBg = true;
             l.tolerance = NIVEL_TOLERANCIA[2];
             l.feather = NIVEL_SUAVIZADO[2];
@@ -805,6 +806,291 @@ public final class Editor implements ImageEngine.Listener {
         return l.flat && l.name != null && l.name.startsWith("Franja");
     }
 
+    /** Color de la franja seleccionada (un paso). La franja se sustituye por otra: nada se pinta en el sitio. */
+    public boolean setColorFranja(int color) {
+        Layer l = doc.activeLayer();
+        if (l == null || !esFranja(l) || l.source == null || l.source.isRecycled()) return false;
+        if (l.source.getPixel(0, 0) == color) return true;
+        Layer nueva = capaColor(color, l.source.getWidth(), l.source.getHeight(), l.name);
+        if (nueva == null) {
+            onSinMemoria();
+            return false;
+        }
+        List<Bitmap> viejas = new ArrayList<>();
+        viejas.add(l.source);
+        if (l.display != l.source) viejas.add(l.display);
+        l.source = nueva.source;
+        l.data = nueva.data;
+        l.display = nueva.display;
+        l.displayKey = ImageEngine.clave(l);
+        refrescar();
+        confirmar("Color de la franja");
+        liberar(viejas);
+        return true;
+    }
+
+    // ------------------------------------------------------------------
+    // Collage
+    // ------------------------------------------------------------------
+
+    /** Collage seleccionado, o null. */
+    public Layer collageSeleccionado() {
+        Layer l = doc.activeLayer();
+        return l != null && l.esCollage() ? l : null;
+    }
+
+    /** El collage de más arriba (aunque no esté seleccionado), o null. */
+    public Layer ultimoCollage() {
+        for (int i = doc.layers.size() - 1; i >= 0; i--) {
+            if (doc.layers.get(i).esCollage()) return doc.layers.get(i);
+        }
+        return null;
+    }
+
+    public int capasLibres() {
+        return MAX_CAPAS - doc.layers.size();
+    }
+
+    /** Crea un collage (si el lienzo está vacío, lo crea a su medida). Un paso de deshacer. */
+    public Layer crearCollage(Collage c, String etiqueta) {
+        if (lleno() || c == null) return null;
+        boolean primera = doc.layers.isEmpty();
+        Layer l = nuevaCapaCollage(c);
+        if (primera) {
+            lienzoParaCollage(c, null);
+            l.matrix.reset();
+        } else {
+            encajarCapa(l);
+        }
+        doc.layers.add(l);
+        doc.active = doc.layers.size() - 1;
+        crearTextos(l, c);
+        doc.active = doc.layers.indexOf(l);
+        if (primera && lienzo != null) lienzo.fit();
+        refrescar();
+        confirmar(etiqueta);
+        return l;
+    }
+
+    /**
+     * Sustituye unas capas de imagen por un collage hecho con ellas (Auto con
+     * fotos sueltas). Si alguna era la de abajo, el lienzo toma la medida del
+     * collage. Un paso de deshacer.
+     */
+    public Layer reemplazarPorCollage(List<Layer> quitar, Collage c, String etiqueta) {
+        if (c == null || quitar.isEmpty()) return null;
+        cancelarReproceso();
+        int sitio = Integer.MAX_VALUE;
+        boolean base = false;
+        for (Layer q : quitar) {
+            int i = doc.layers.indexOf(q);
+            if (i < 0) continue;
+            sitio = Math.min(sitio, i);
+            if (i == 0) base = true;
+            motor.cancelar(q);
+        }
+        if (sitio == Integer.MAX_VALUE) return null;
+        doc.layers.removeAll(quitar);
+        Layer l = nuevaCapaCollage(c);
+        if (base || doc.layers.isEmpty()) {
+            lienzoParaCollage(c, null);
+            l.matrix.reset();
+        } else {
+            encajarCapa(l);
+        }
+        doc.layers.add(Math.min(sitio, doc.layers.size()), l);
+        doc.active = doc.layers.indexOf(l);
+        crearTextos(l, c);
+        doc.active = doc.layers.indexOf(l);
+        if (lienzo != null) lienzo.fit();
+        refrescar();
+        confirmar(etiqueta);
+        return l;
+    }
+
+    private Layer nuevaCapaCollage(Collage c) {
+        Layer l = new Layer();
+        l.name = "Collage";
+        l.collage = c;
+        l.removeBg = false;
+        l.lineArt = false;
+        return l;
+    }
+
+    /** Pone el lienzo a la medida del collage y recoloca proporcionalmente las demás capas. */
+    private void lienzoParaCollage(Collage nuevo, Layer collage) {
+        int ow = doc.width;
+        int oh = doc.height;
+        doc.width = doc.baseW = nuevo.ancho;
+        doc.height = doc.baseH = nuevo.alto;
+        doc.proporcion = 0;
+        doc.margenSup = 0;
+        doc.margenInf = 0;
+        if (ow <= 0 || oh <= 0 || (ow == doc.width && oh == doc.height)) return;
+        float k = (float) Math.min(doc.width, doc.height) / Math.min(ow, oh);
+        for (Layer o : doc.layers) {
+            if (o == collage) continue;
+            float[] c = centroCapa(o);
+            float nx = c[0] / ow * doc.width;
+            float ny = c[1] / oh * doc.height;
+            o.matrix.postScale(k, k, c[0], c[1]);
+            o.matrix.postTranslate(nx - c[0], ny - c[1]);
+        }
+    }
+
+    /** True si el collage ocupa el lienzo tal cual (es su base). */
+    private boolean esBase(Layer l, Collage viejo) {
+        return l.matrix.isIdentity() && doc.width == viejo.ancho && doc.height == viejo.alto;
+    }
+
+    /** Pone otro modelo al collage (si cambia de medida, ajusta el lienzo o la capa). */
+    private void ponerModelo(Layer l, Collage nuevo) {
+        Collage viejo = l.collage;
+        l.collage = nuevo;
+        if (viejo == null || (viejo.ancho == nuevo.ancho && viejo.alto == nuevo.alto)) return;
+        if (esBase(l, viejo)) {
+            lienzoParaCollage(nuevo, l);
+            if (lienzo != null) lienzo.fit();
+        } else {
+            // Capa suelta: mismo centro y mismo lado mayor.
+            float f = (float) Math.max(viejo.ancho, viejo.alto) / Math.max(nuevo.ancho, nuevo.alto);
+            l.matrix.preTranslate(viejo.ancho / 2f, viejo.alto / 2f);
+            l.matrix.preScale(f, f);
+            l.matrix.preTranslate(-nuevo.ancho / 2f, -nuevo.alto / 2f);
+        }
+    }
+
+    /** Cambio en vivo del collage (deslizadores, gestos); se confirma al soltar. */
+    public void setCollageVivo(Layer l, Collage c) {
+        if (l == null || c == null || !doc.layers.contains(l)) return;
+        ponerModelo(l, c);
+        refrescar();
+    }
+
+    /** Cambia el collage y lo confirma como un paso. */
+    public void setCollage(Layer l, Collage c, String etiqueta) {
+        if (l == null || c == null || !doc.layers.contains(l)) return;
+        ponerModelo(l, c);
+        refrescar();
+        confirmar(etiqueta);
+    }
+
+    /**
+     * Aplica otra plantilla (propuesta o Sorpréndeme): cambia el modelo, quita
+     * los textos de la plantilla anterior que nadie ha cambiado y pone los de
+     * la nueva. Un paso de deshacer.
+     */
+    public void aplicarPlantilla(Layer l, Collage c, String etiqueta) {
+        if (l == null || c == null || !doc.layers.contains(l)) return;
+        Layer sel = doc.activeLayer();
+        List<Layer> fuera = new ArrayList<>();
+        for (Layer o : doc.layers) {
+            if (o.deCollage == l.id && o.esTexto() && o.textoInicial != null && o.textoInicial.equals(o.texto.texto)) {
+                fuera.add(o);
+            }
+        }
+        doc.layers.removeAll(fuera);
+        ponerModelo(l, c);
+        crearTextos(l, c);
+        int i = doc.layers.indexOf(sel != null && doc.layers.contains(sel) ? sel : l);
+        doc.active = i;
+        refrescar();
+        confirmar(etiqueta);
+    }
+
+    /** Capas de texto que la plantilla pide (comparación, Polaroid, bocadillo, meme). */
+    private void crearTextos(Layer l, Collage c) {
+        silencio++;
+        try {
+            crearTextosSinAviso(l, c);
+        } finally {
+            silencio--;
+        }
+    }
+
+    private void crearTextosSinAviso(Layer l, Collage c) {
+        int tipo = c.plantilla.textos();
+        if (tipo == Collage.TEXTOS_NADA || ctx() == null) return;
+        if (capasLibres() < c.plantilla.numTextos()) return;
+        float s = escalaMatriz(l);
+        Collage.Hueco[] hs = c.huecos();
+        if (hs.length == 0) return;
+        switch (tipo) {
+            case Collage.TEXTOS_COMPARACION: {
+                String[] t = {"ANTES", "DESPUÉS"};
+                for (int i = 0; i < Math.min(2, hs.length); i++) {
+                    RectF r = hs[i].r;
+                    float tam = Math.min(r.width(), r.height()) * 0.13f;
+                    Texto.Estilo e = new Texto.Estilo(t[i], Texto.ANTON, tam * s, r.width() * 0.9f * s, 1,
+                            0xFFFFFFFF, 0xFF000000, 0.09f, false, Texto.CENTRO, true, false, 0xFFFFFFFF, 0.5f, 1f);
+                    textoEn(l, e, r.centerX(), r.bottom - tam * 0.95f, 0f, i == 0 ? "Antes" : "Después");
+                }
+                break;
+            }
+            case Collage.TEXTOS_POLAROID: {
+                Collage.Hueco h = hs[0];
+                RectF t = h.exterior();
+                float alto = t.bottom - h.r.bottom;
+                Texto.Estilo e = new Texto.Estilo("Escribe aquí", Texto.LILITA, alto * 0.36f * s, t.width() * 0.84f * s, 1,
+                        0xFF3A3A48, 0xFF141A2E, 0f, false, Texto.CENTRO, false, false, 0xFFFFFFFF, 0.5f, 0.5f);
+                float[] p = rotado(h, t.centerX(), (h.r.bottom + t.bottom) / 2f);
+                textoEn(l, e, p[0], p[1], h.angulo, "Pie de foto");
+                break;
+            }
+            case Collage.TEXTOS_COMIC: {
+                RectF r = hs[0].r;
+                float tam = Math.min(r.width(), r.height()) * 0.11f;
+                Texto.Estilo e = new Texto.Estilo("¡Hola!", Texto.LILITA, tam * s, 0, 0,
+                        0xFF111111, 0xFF111111, 0f, false, Texto.CENTRO, false, true, 0xFFFFFFFF, 1f, 0.5f);
+                textoEn(l, e, r.left + r.width() * 0.32f, r.top + r.height() * 0.2f, 0f, "Bocadillo");
+                break;
+            }
+            case Collage.TEXTOS_MEME: {
+                float w = c.ancho;
+                float tam = Math.min(c.ancho, c.alto) * 0.14f;
+                Texto.Estilo arriba = new Texto.Estilo("TEXTO DE ARRIBA", Texto.ANTON, tam * s, w * 0.92f * s, 2,
+                        0xFFFFFFFF, 0xFF000000, 0.09f, false, Texto.CENTRO, true, false, 0xFFFFFFFF, 0.5f, 0f);
+                Texto.Estilo abajo = new Texto.Estilo("TEXTO DE ABAJO", Texto.ANTON, tam * s, w * 0.92f * s, 2,
+                        0xFFFFFFFF, 0xFF000000, 0.09f, false, Texto.CENTRO, true, false, 0xFFFFFFFF, 0.5f, 1f);
+                float[] ta = Texto.tamano(ctx(), arriba);
+                float[] tb = Texto.tamano(ctx(), abajo);
+                textoEn(l, arriba, w / 2f, c.alto * 0.02f + ta[1] / s / 2f, 0f, "Texto de arriba");
+                textoEn(l, abajo, w / 2f, c.alto * 0.98f - tb[1] / s / 2f, 0f, "Texto de abajo");
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private static float[] rotado(Collage.Hueco h, float x, float y) {
+        float[] p = {x, y};
+        if (h.angulo != 0f) {
+            Matrix m = new Matrix();
+            m.setRotate(h.angulo, h.r.centerX(), h.r.centerY());
+            m.mapPoints(p);
+        }
+        return p;
+    }
+
+    /** Texto colocado en coordenadas del collage. */
+    private void textoEn(Layer collage, Texto.Estilo e, float x, float y, float angulo, String nombre) {
+        float[] p = {x, y};
+        collage.matrix.mapPoints(p);
+        Layer t = anadirTexto(e, p[0], p[1], nombre);
+        if (t == null) return;
+        float giro = angulo + anguloMatriz(collage);
+        if (giro != 0f) t.matrix.postRotate(giro, p[0], p[1]);
+        t.deCollage = collage.id;
+        t.textoInicial = e.texto;
+    }
+
+    private static float anguloMatriz(Layer l) {
+        float[] v = new float[9];
+        l.matrix.getValues(v);
+        return (float) Math.toDegrees(Math.atan2(v[Matrix.MSKEW_Y], v[Matrix.MSCALE_X]));
+    }
+
     // ------------------------------------------------------------------
     // Lienzo: proporción y franjas
     // ------------------------------------------------------------------
@@ -840,7 +1126,7 @@ public final class Editor implements ImageEngine.Listener {
     /** En vivo; se confirma al soltar. */
     public void setContorno(int radio, int color) {
         Layer l = doc.activeLayer();
-        if (l == null || l.esTexto()) return;
+        if (l == null || l.esTexto() || l.esCollage()) return;
         if (l.contorno == radio && l.contornoColor == color) return;
         l.contorno = Math.max(0, Math.min(24, radio));
         l.contornoColor = color;
@@ -849,7 +1135,7 @@ public final class Editor implements ImageEngine.Listener {
 
     public void setSombra(int opacidad, int distancia) {
         Layer l = doc.activeLayer();
-        if (l == null || l.esTexto()) return;
+        if (l == null || l.esTexto() || l.esCollage()) return;
         if (l.sombra == opacidad && l.sombraDist == distancia) return;
         l.sombra = Math.max(0, Math.min(100, opacidad));
         l.sombraDist = Math.max(0, Math.min(60, distancia));
@@ -1016,7 +1302,10 @@ public final class Editor implements ImageEngine.Listener {
         if (lienzo != null) lienzo.refresh();
     }
 
+    /** Durante una operación compuesta (plantilla + textos) no se avisa a medias. */
+    private int silencio;
+
     private void avisar() {
-        if (oyente != null) oyente.alCambiar();
+        if (oyente != null && silencio == 0) oyente.alCambiar();
     }
 }

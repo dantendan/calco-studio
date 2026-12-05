@@ -45,6 +45,16 @@ public final class Layer {
     /** Estilo si es una capa de texto (null si es una imagen). */
     public Texto.Estilo texto;
 
+    /** Modelo si es un collage (se dibuja en vivo; no tiene bitmap propio). */
+    public Collage collage;
+
+    /**
+     * Textos creados por una plantilla de collage: id de su collage y el texto
+     * con que nacieron (si no se han cambiado, la plantilla siguiente los sustituye).
+     */
+    public int deCollage;
+    public String textoInicial;
+
     // Contorno y sombra de la capa (pegatina). Radio y distancia en unidades de capa.
     public int contorno;
     public int contornoColor = 0xFFFFFFFF;
@@ -97,6 +107,7 @@ public final class Layer {
         c.flat = flat;
         c.escala = escala;
         c.texto = texto;
+        c.collage = collage;
         c.contorno = contorno;
         c.contornoColor = contornoColor;
         c.sombra = sombra;
@@ -116,6 +127,10 @@ public final class Layer {
         return texto != null;
     }
 
+    public boolean esCollage() {
+        return collage != null;
+    }
+
     /** Bitmap base (sin contorno ni sombra) para medir la capa. */
     private Bitmap base() {
         Bitmap s = source;
@@ -125,11 +140,15 @@ public final class Layer {
 
     /** Ancho en unidades de capa. */
     public int width() {
+        Collage k = collage;
+        if (k != null) return k.ancho;
         Bitmap b = base();
         return b == null ? 0 : Math.round(b.getWidth() / escala);
     }
 
     public int height() {
+        Collage k = collage;
+        if (k != null) return k.alto;
         Bitmap b = base();
         return b == null ? 0 : Math.round(b.getHeight() / escala);
     }
@@ -160,6 +179,12 @@ public final class Layer {
      * nada opaco, la imagen entera.
      */
     public RectF contenido() {
+        Collage k = collage;
+        if (k != null) {
+            caja.set(0, 0, k.ancho, k.alto);
+            cajaDe = null;
+            return caja;
+        }
         Bitmap b = dibujable();
         if (b == null) {
             caja.setEmpty();

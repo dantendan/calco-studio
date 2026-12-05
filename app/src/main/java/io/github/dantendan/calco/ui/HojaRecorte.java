@@ -47,6 +47,26 @@ public final class HojaRecorte extends Hoja {
         explicacion.setPadding(dp(2), dp(8), dp(2), dp(2));
         contenido.addView(explicacion);
 
+        // Fondo de vista previa: solo cambia lo que se ve detrás del lienzo mientras se recorta.
+        LinearLayout ver = fila();
+        TextView et = Tema.texto(c, "Ver sobre:", 13.5f, Tema.SUAVE);
+        et.setPadding(0, 0, dp(10), 0);
+        ver.addView(et);
+        for (int i = 0; i < FONDOS_VISTA.length; i++) {
+            final int k = i;
+            muestrasVista[i] = new MuestraFondo(c, i);
+            muestrasVista[i].setContentDescription("Ver sobre " + NOMBRES_VISTA[i].toLowerCase());
+            muestrasVista[i].setOnClickListener(v -> {
+                ponerFondoVista(c, k);
+                a.lienzo().setFondoVista(k);
+                marcarVista();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            lp.rightMargin = dp(8);
+            ver.addView(muestrasVista[i], lp);
+        }
+        marcarVista();
+
         ajusteFino = Tema.texto(c, "Ajuste fino ▸", 14f, Tema.TURQUESA);
         ajusteFino.setTypeface(Tema.medio());
         ajusteFino.setMinHeight(dp(44));
@@ -78,6 +98,74 @@ public final class HojaRecorte extends Hoja {
                 () -> ed().borrarRetoques());
         f.addView(borrarRetoques, peso(1f, 0));
         ayuda("Varita: toca un color para borrarlo. Lazo: rodea una zona. Pincel: borra o restaura pintando.");
+    }
+
+    // ------------------------------------------------------------------
+    // Fondo de vista previa (no toca el documento ni el historial)
+    // ------------------------------------------------------------------
+
+    public static final String[] NOMBRES_VISTA = {"Cuadros", "Blanco", "Negro", "Rosa", "Verde"};
+    /** Colores de vista previa; 0 = damero de transparencia. */
+    public static final int[] FONDOS_VISTA = {0, 0xFFFFFFFF, 0xFF000000, 0xFFFF2D95, 0xFF00D26A};
+
+    private final MuestraFondo[] muestrasVista = new MuestraFondo[FONDOS_VISTA.length];
+
+    /** Última elección (por defecto, cuadros). */
+    public static int fondoVista(android.content.Context c) {
+        int v = c.getSharedPreferences("calco", 0).getInt("fondoVista", 0);
+        return v < 0 || v >= FONDOS_VISTA.length ? 0 : v;
+    }
+
+    static void ponerFondoVista(android.content.Context c, int v) {
+        c.getSharedPreferences("calco", 0).edit().putInt("fondoVista", v).apply();
+    }
+
+    private void marcarVista() {
+        int sel = fondoVista(c);
+        for (int i = 0; i < muestrasVista.length; i++) {
+            muestrasVista[i].setSelected(i == sel);
+            muestrasVista[i].invalidate();
+        }
+    }
+
+    /** Ficha redonda pequeña con el fondo (damero o color). */
+    private static final class MuestraFondo extends View {
+        private final int tipo;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint damero;
+
+        MuestraFondo(android.content.Context c, int tipo) {
+            super(c);
+            this.tipo = tipo;
+            damero = tipo == 0 ? Tema.pinturaDamero(c) : null;
+            if (damero != null) damero.setAntiAlias(true);
+            setBackground(Tema.onda(c, 0, Tema.dp(c, 18)));
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas cv) {
+            float d = getResources().getDisplayMetrics().density;
+            float cx = getWidth() / 2f;
+            float cy = getHeight() / 2f;
+            float r = Math.min(cx, cy) - 4f * d;
+            if (tipo == 0) {
+                cv.drawCircle(cx, cy, r, damero);
+            } else {
+                p.setStyle(android.graphics.Paint.Style.FILL);
+                p.setColor(FONDOS_VISTA[tipo]);
+                cv.drawCircle(cx, cy, r, p);
+            }
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            if (isSelected()) {
+                p.setStrokeWidth(3f * d);
+                p.setColor(Tema.TURQUESA);
+                cv.drawCircle(cx, cy, r + 1.5f * d, p);
+            } else {
+                p.setStrokeWidth(1.2f * d);
+                p.setColor(0x66FFFFFF);
+                cv.drawCircle(cx, cy, r, p);
+            }
+        }
     }
 
     private LinearLayout fino() {

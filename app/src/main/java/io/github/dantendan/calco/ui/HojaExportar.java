@@ -56,10 +56,16 @@ public final class HojaExportar extends Hoja {
     private int formato;
 
     public HojaExportar(Anfitrion anfitrion, Exportador exportador) {
+        this(anfitrion, exportador, -1);
+    }
+
+    /** Con {@code formatoInicial} ≥ 0 se abre con ese formato (p. ej. el modo Sticker). */
+    public HojaExportar(Anfitrion anfitrion, Exportador exportador, int formatoInicial) {
         super(anfitrion, "Exportar", R.drawable.ic_exportar);
         this.exportador = exportador;
         prefs = c.getSharedPreferences("calco", 0);
-        formato = Math.max(0, Math.min(3, prefs.getInt("formato", Exportador.PNG)));
+        formato = formatoInicial >= 0 ? Math.min(3, formatoInicial)
+                : Math.max(0, Math.min(3, prefs.getInt("formato", Exportador.PNG)));
 
         LinearLayout arriba = new LinearLayout(c);
         arriba.setOrientation(LinearLayout.HORIZONTAL);

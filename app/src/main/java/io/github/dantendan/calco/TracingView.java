@@ -49,6 +49,22 @@ public class TracingView extends View {
 
         /** Trazo terminado de lazo o pincel (puntos y radio en px del documento). */
         void alTrazo(float[] puntos, float radio);
+
+        /** Terminó un gesto que cambió el collage seleccionado (huecos, intercambio, encuadre). */
+        default void alTerminarCollage(String etiqueta) {
+        }
+
+        /** Doble toque sobre un hueco de un collage. */
+        default void alDobleToqueHueco(int capa, int hueco) {
+        }
+
+        /** Toque en un hueco vacío de un collage. */
+        default void alTocarHuecoVacio(int capa, int hueco) {
+        }
+
+        /** Toque fuera del hueco que se estaba encuadrando. */
+        default void alSalirHueco() {
+        }
     }
 
     public static final int SIN_HERRAMIENTA = 0;
@@ -63,6 +79,10 @@ public class TracingView extends View {
     private static final int VISTA2 = 4;
     private static final int CAPA2 = 5;
     private static final int TRAZO = 6;
+    private static final int DIVISOR = 7;
+    private static final int ARRASTRE_FOTO = 8;
+    private static final int HUECO = 9;
+    private static final int HUECO2 = 10;
 
     private static final long DESBLOQUEO_MS = 3000;
 
@@ -99,6 +119,46 @@ public class TracingView extends View {
     private int padTop;
     private int padBottom;
     private Oyente oyente;
+
+    // Collage: hueco que se encuadra, línea que se arrastra y foto que se lleva a otro hueco.
+    private Layer capaHueco;
+    private int huecoEditado = -1;
+    private Collage collageInicio;
+    private Collage.Divisor divisor;
+    private float[] inicioCollage;
+    private int huecoOrigen = -1;
+    private int huecoDestino = -1;
+    private boolean arrastrando;
+    private float dedoX;
+    private float dedoY;
+    private String cambioCollage;
+
+    // Fondo de vista previa al recortar (-1 = el del lienzo).
+    private int fondoVista = -1;
+    private Paint damero;
+
+    // Rejilla configurable.
+    private int gridFilas = 8;
+    private int gridColumnas = 8;
+    private boolean gridCuadrada;
+    private int gridDivisiones = 8;
+    private int gridColor = -1;
+    private float gridGrosorDp = 1.2f;
+    private boolean gridDiagonales;
+
+    // Mesa de luz: tamaño real, partes, tinte y regla de calibración.
+    private boolean tamanoReal;
+    private float cmAncho = 20f;
+    private float pxPorCm = 160f;
+    private boolean partes;
+    private float papelAncho = 21f;
+    private float papelAlto = 29.7f;
+    private boolean papelPantalla;
+    private int parte;
+    private int tinte;
+    private boolean regla;
+    private final Paint reglaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint partePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private boolean globalInvert;
     private ColorMatrixColorFilter baseFilter;
@@ -228,6 +288,204 @@ public class TracingView extends View {
         return grid;
     }
 
+    /**
+     * Rejilla: cuadrada ({@code divisiones} celdas en el lado corto) o por
+     * filas y columnas; color 0 claro, 1 oscuro, 2 turquesa (-1 automático).
+     */
+    public void setRejilla(boolean cuadrada, int divisiones, int filas, int columnas, int color, float grosorDp,
+                           boolean diagonales) {
+        gridCuadrada = cuadrada;
+        gridDivisiones = Math.max(2, Math.min(16, divisiones));
+        gridFilas = Math.max(2, Math.min(16, filas));
+        gridColumnas = Math.max(2, Math.min(16, columnas));
+        gridColor = color;
+        gridGrosorDp = Math.max(0.5f, grosorDp);
+        gridDiagonales = diagonales;
+        invalidate();
+    }
+
+    /** Fondo de vista previa mientras se recorta (-1 = el del lienzo; 0 = cuadros; otro = color). */
+    public void setFondoVista(int indice) {
+        if (fondoVista == indice) return;
+        fondoVista = indice;
+        invalidate();
+    }
+
+    public int fondoVista() {
+        return fondoVista;
+    }
+
+    /** Hueco del collage que se está encuadrando (o -1). */
+    public void setHuecoEditado(Layer capa, int hueco) {
+        capaHueco = hueco >= 0 ? capa : null;
+        huecoEditado = capa == null ? -1 : hueco;
+        plantillaHueco = capaHueco != null && capaHueco.collage != null ? capaHueco.collage.plantilla : null;
+        invalidate();
+    }
+
+    /** Plantilla del collage cuando se empezó a editar el hueco (si cambia, se sale). */
+    private Collage.Plantilla plantillaHueco;
+
+    /** ¿Sigue siendo válido el hueco en edición para esta capa? */
+    public boolean huecoValido() {
+        Layer l = capaHueco;
+        return l != null && l.collage != null && huecoEditado >= 0 && huecoEditado < l.collage.numHuecos()
+                && l.collage.plantilla == plantillaHueco;
+    }
+
+    public int huecoEditado() {
+        return huecoEditado;
+    }
+
+    public Layer capaHueco() {
+        return capaHueco;
+    }
+
+    // ------------------------------------------------------------------
+    // Mesa de luz
+    // ------------------------------------------------------------------
+
+    /** Píxeles de pantalla por centímetro (xdpi ajustado con la calibración). */
+    public void setPxPorCm(float v) {
+        pxPorCm = Math.max(10f, v);
+        if (tamanoReal) aplicarTamanoReal();
+        invalidate();
+    }
+
+    public float pxPorCm() {
+        return pxPorCm;
+    }
+
+    /** Muestra el dibujo a su tamaño real en la pantalla ({@code cm} de ancho). */
+    public void setTamanoReal(boolean on, float cm) {
+        tamanoReal = on && cm > 0;
+        cmAncho = Math.max(1f, cm);
+        parte = Math.max(0, Math.min(parte, numPartes() - 1));
+        if (tamanoReal) aplicarTamanoReal();
+        else fit();
+    }
+
+    public boolean tamanoReal() {
+        return tamanoReal;
+    }
+
+    public float cmAncho() {
+        return cmAncho;
+    }
+
+    /** Calcar por partes en hojas de {@code ancho}×{@code alto} cm (o del tamaño de la pantalla). */
+    public void setPartes(boolean on, float ancho, float alto, boolean pantalla) {
+        partes = on;
+        papelAncho = ancho;
+        papelAlto = alto;
+        papelPantalla = pantalla;
+        parte = Math.max(0, Math.min(parte, numPartes() - 1));
+        if (tamanoReal) aplicarTamanoReal();
+        invalidate();
+    }
+
+    public boolean partes() {
+        return partes && tamanoReal;
+    }
+
+    /** Columnas y filas de hojas (con 1 cm de solape). */
+    public int[] rejillaPartes() {
+        Document d = document;
+        if (d == null || d.width <= 0 || !tamanoReal) return new int[]{1, 1};
+        float w = cmAncho;
+        float h = cmAncho * d.height / d.width;
+        float[] papel = papel();
+        int[] vertical = cuenta(w, h, papel[0], papel[1]);
+        if (papelPantalla) return vertical;
+        int[] apaisado = cuenta(w, h, papel[1], papel[0]);
+        return apaisado[0] * apaisado[1] < vertical[0] * vertical[1] ? apaisado : vertical;
+    }
+
+    private boolean apaisado() {
+        if (papelPantalla) return false;
+        Document d = document;
+        if (d == null || d.width <= 0) return false;
+        float w = cmAncho;
+        float h = cmAncho * d.height / d.width;
+        float[] papel = papel();
+        int[] v = cuenta(w, h, papel[0], papel[1]);
+        int[] a = cuenta(w, h, papel[1], papel[0]);
+        return a[0] * a[1] < v[0] * v[1];
+    }
+
+    private float[] papel() {
+        if (papelPantalla && getWidth() > 0) return new float[]{getWidth() / pxPorCm, getHeight() / pxPorCm};
+        return new float[]{papelAncho, papelAlto};
+    }
+
+    private static final float SOLAPE_CM = 1f;
+
+    private static int[] cuenta(float w, float h, float pw, float ph) {
+        int cols = Math.max(1, (int) Math.ceil((w - SOLAPE_CM) / Math.max(0.5f, pw - SOLAPE_CM) - 0.001f));
+        int filas = Math.max(1, (int) Math.ceil((h - SOLAPE_CM) / Math.max(0.5f, ph - SOLAPE_CM) - 0.001f));
+        return new int[]{cols, filas};
+    }
+
+    public int numPartes() {
+        int[] r = rejillaPartes();
+        return r[0] * r[1];
+    }
+
+    public int parte() {
+        return parte;
+    }
+
+    /** Va a la parte {@code i} (se limita al rango). */
+    public void irParte(int i) {
+        parte = Math.max(0, Math.min(numPartes() - 1, i));
+        if (tamanoReal) aplicarTamanoReal();
+        invalidate();
+    }
+
+    /** Zona de la parte actual en px del documento. */
+    private RectF zonaParte() {
+        Document d = document;
+        int[] r = rejillaPartes();
+        float[] pap = papel();
+        boolean ap = apaisado();
+        float pw = ap ? pap[1] : pap[0];
+        float ph = ap ? pap[0] : pap[1];
+        float k = d.width / cmAncho; // px del documento por cm
+        int col = parte % r[0];
+        int fila = parte / r[0];
+        float x0 = col * (pw - SOLAPE_CM) * k;
+        float y0 = fila * (ph - SOLAPE_CM) * k;
+        return new RectF(x0, y0, x0 + pw * k, y0 + ph * k);
+    }
+
+    private void aplicarTamanoReal() {
+        Document d = document;
+        if (d == null || d.width <= 0 || getWidth() == 0) return;
+        float s = cmAncho * pxPorCm / d.width;
+        viewMatrix.reset();
+        viewMatrix.postScale(s, s);
+        if (partes) {
+            RectF z = zonaParte();
+            viewMatrix.postTranslate(getWidth() / 2f - z.centerX() * s, getHeight() / 2f - z.centerY() * s);
+        } else {
+            viewMatrix.postTranslate((getWidth() - d.width * s) / 2f, (getHeight() - d.height * s) / 2f);
+        }
+        autoFit = true;
+        invalidate();
+    }
+
+    /** Tinte de color de la mesa de luz bloqueada (0 = neutro). */
+    public void setTinte(int color) {
+        tinte = color;
+        invalidate();
+    }
+
+    /** Regla de 5 cm para calibrar. */
+    public void setRegla(boolean on) {
+        regla = on;
+        invalidate();
+    }
+
     private boolean marcoVisible = true;
 
     /** Muestra u oculta el marco de selección (p. ej. con la hoja de Exportar). */
@@ -273,6 +531,10 @@ public class TracingView extends View {
     }
 
     public void fit() {
+        if (tamanoReal && document != null && document.width > 0 && getWidth() > 0) {
+            aplicarTamanoReal();
+            return;
+        }
         Document d = document;
         if (d == null || d.width <= 0 || d.height <= 0 || getWidth() == 0 || getHeight() == 0) {
             autoFit = true;
@@ -309,6 +571,10 @@ public class TracingView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
         Matrix m = new Matrix();
         for (Layer layer : d.layers) {
+            if (layer.visible && layer.esCollage()) {
+                dibujarCollage(canvas, layer, applyAdjustments ? baseFilter : null, false);
+                continue;
+            }
             if (!layer.visible || layer.display == null || layer.display.isRecycled()) continue;
             p.setColorFilter(filterFor(layer, applyAdjustments, lineColorForBg));
             p.setAlpha(layer.opacity);
@@ -324,6 +590,21 @@ public class TracingView extends View {
     // ------------------------------------------------------------------
     // Dibujo
     // ------------------------------------------------------------------
+
+    /** Dibuja un collage en vivo con su matriz, opacidad y filtro de color. */
+    private void dibujarCollage(Canvas canvas, Layer layer, ColorMatrixColorFilter filtro, boolean edicion) {
+        Collage c = layer.collage;
+        int save = canvas.save();
+        canvas.concat(layer.matrix);
+        if (layer.opacity < 255 || filtro != null) {
+            Paint capa = new Paint();
+            capa.setAlpha(layer.opacity);
+            capa.setColorFilter(filtro);
+            canvas.saveLayer(0, 0, c.ancho, c.alto, capa);
+        }
+        c.dibujar(canvas, edicion);
+        canvas.restoreToCount(save);
+    }
 
     private ColorMatrixColorFilter filterFor(Layer layer, boolean applyAdjustments, boolean lineColorForBg) {
         boolean lineOnDark = layer.lineArt && lineColorForBg && document != null
@@ -351,16 +632,34 @@ public class TracingView extends View {
         } else {
             canvas.drawColor(Tema.NOCHE);
         }
+        boolean vistaPrevia = !locked && fondoVista >= 0 && !vacio;
+        if (vistaPrevia) {
+            // Fondo de vista previa en pantalla (los cuadros no cambian con el zoom).
+            RectF r = new RectF(0, 0, d.width, d.height);
+            viewMatrix.mapRect(r);
+            if (fondoVista == 0) {
+                if (damero == null) damero = Tema.pinturaDamero(getContext());
+                canvas.drawRect(r, damero);
+            } else {
+                paint.setColor(io.github.dantendan.calco.ui.HojaRecorte.FONDOS_VISTA[
+                        Math.min(fondoVista, io.github.dantendan.calco.ui.HojaRecorte.FONDOS_VISTA.length - 1)]);
+                canvas.drawRect(r, paint);
+            }
+        }
         if (!vacio) {
             canvas.save();
             canvas.concat(viewMatrix);
             // Lo que sale del lienzo no se exporta: tampoco se dibuja.
             canvas.clipRect(0, 0, d.width, d.height);
-            if (!locked) {
+            if (!locked && !vistaPrevia) {
                 paint.setColor(d.bgColor);
                 canvas.drawRect(0, 0, d.width, d.height, paint);
             }
             for (Layer layer : d.layers) {
+                if (layer.visible && layer.esCollage()) {
+                    dibujarCollage(canvas, layer, baseFilter, !locked);
+                    continue;
+                }
                 if (!layer.visible || layer.display == null || layer.display.isRecycled()) continue;
                 paint.setColorFilter(filterFor(layer, true, true));
                 paint.setAlpha(layer.opacity);
@@ -373,18 +672,10 @@ public class TracingView extends View {
             paint.setAlpha(255);
             paint.setColorFilter(null);
 
-            if (grid) {
-                float scale = Math.max(0.0001f, getViewScale());
-                gridPaint.setColor(isDark(d.bgColor) ? 0x55FFFFFF : 0x40000000);
-                gridPaint.setStrokeWidth(1.2f / scale);
-                for (int i = 1; i < 8; i++) {
-                    float x = d.width * i / 8f;
-                    float y = d.height * i / 8f;
-                    canvas.drawLine(x, 0, x, d.height, gridPaint);
-                    canvas.drawLine(0, y, d.width, y, gridPaint);
-                }
-            }
+            if (grid) dibujarRejilla(canvas, d);
+            if (!locked) dibujarEdicionCollage(canvas, d);
             canvas.restore();
+            if (partes()) dibujarParte(canvas, d);
 
             if (!locked) {
                 RectF r = new RectF(0, 0, d.width, d.height);
@@ -395,7 +686,192 @@ public class TracingView extends View {
                 dibujarTrazo(canvas);
             }
         }
+        if (locked && tinte != 0) canvas.drawColor(tinte);
+        if (regla && !locked) dibujarRegla(canvas);
         if (locked && desbloqueando) dibujarAnillo(canvas);
+    }
+
+    private void dibujarRejilla(Canvas canvas, Document d) {
+        float scale = Math.max(0.0001f, getViewScale());
+        int color;
+        switch (gridColor) {
+            case 0:
+                color = 0x99FFFFFF;
+                break;
+            case 1:
+                color = 0x88000000;
+                break;
+            case 2:
+                color = 0xDD2EC4B6;
+                break;
+            default:
+                color = isDark(d.bgColor) ? 0x55FFFFFF : 0x40000000;
+                break;
+        }
+        gridPaint.setColor(color);
+        gridPaint.setStrokeWidth(gridGrosorDp * densidad / scale);
+        float cw;
+        float ch;
+        int cols;
+        int filas;
+        if (gridCuadrada) {
+            cw = ch = Math.min(d.width, d.height) / (float) gridDivisiones;
+            cols = (int) Math.ceil(d.width / cw - 0.01f);
+            filas = (int) Math.ceil(d.height / ch - 0.01f);
+        } else {
+            cols = gridColumnas;
+            filas = gridFilas;
+            cw = d.width / (float) cols;
+            ch = d.height / (float) filas;
+        }
+        for (int i = 1; i < cols; i++) canvas.drawLine(cw * i, 0, cw * i, d.height, gridPaint);
+        for (int i = 1; i < filas; i++) canvas.drawLine(0, ch * i, d.width, ch * i, gridPaint);
+        if (gridDiagonales) {
+            for (int f = 0; f < filas; f++) {
+                for (int c = 0; c < cols; c++) {
+                    float x0 = c * cw;
+                    float y0 = f * ch;
+                    float x1 = Math.min(d.width, x0 + cw);
+                    float y1 = Math.min(d.height, y0 + ch);
+                    canvas.drawLine(x0, y0, x1, y1, gridPaint);
+                    canvas.drawLine(x1, y0, x0, y1, gridPaint);
+                }
+            }
+        }
+    }
+
+    /** Hojas de calcar por partes: oscurece lo que no es de esta hoja y marca el solape. */
+    private void dibujarParte(Canvas canvas, Document d) {
+        RectF z = zonaParte();
+        RectF dibujo = new RectF(0, 0, d.width, d.height);
+        z.intersect(dibujo);
+        viewMatrix.mapRect(z);
+        partePaint.setStyle(Paint.Style.FILL);
+        partePaint.setColor(0xE6141A2E);
+        float w = getWidth();
+        float h = getHeight();
+        canvas.drawRect(0, 0, w, z.top, partePaint);
+        canvas.drawRect(0, z.bottom, w, h, partePaint);
+        canvas.drawRect(0, z.top, z.left, z.bottom, partePaint);
+        canvas.drawRect(z.right, z.top, w, z.bottom, partePaint);
+        // Bandas de solape (1 cm) con las hojas vecinas, punteadas.
+        float sol = SOLAPE_CM * pxPorCm;
+        partePaint.setStyle(Paint.Style.STROKE);
+        partePaint.setStrokeWidth(1.5f * densidad);
+        partePaint.setColor(0x992EC4B6);
+        partePaint.setPathEffect(new DashPathEffect(new float[]{6f * densidad, 6f * densidad}, 0));
+        int[] r = rejillaPartes();
+        int col = parte % r[0];
+        int fila = parte / r[0];
+        if (col > 0) canvas.drawLine(z.left + sol, z.top, z.left + sol, z.bottom, partePaint);
+        if (col < r[0] - 1) canvas.drawLine(z.right - sol, z.top, z.right - sol, z.bottom, partePaint);
+        if (fila > 0) canvas.drawLine(z.left, z.top + sol, z.right, z.top + sol, partePaint);
+        if (fila < r[1] - 1) canvas.drawLine(z.left, z.bottom - sol, z.right, z.bottom - sol, partePaint);
+        partePaint.setPathEffect(null);
+        partePaint.setColor(0xCC2EC4B6);
+        canvas.drawRect(z, partePaint);
+    }
+
+    /** Regla de 5 cm con marcas cada medio centímetro, para calibrar con una regla de verdad. */
+    private void dibujarRegla(Canvas canvas) {
+        float largo = 5f * pxPorCm;
+        float x0 = (getWidth() - largo) / 2f;
+        float y = getHeight() * 0.3f;
+        reglaPaint.setStyle(Paint.Style.FILL);
+        reglaPaint.setColor(0xF2F4ECDC);
+        canvas.drawRoundRect(x0 - 14 * densidad, y - 30 * densidad, x0 + largo + 14 * densidad, y + 34 * densidad,
+                10 * densidad, 10 * densidad, reglaPaint);
+        reglaPaint.setColor(0xFF141A2E);
+        reglaPaint.setStrokeWidth(2f * densidad);
+        canvas.drawLine(x0, y, x0 + largo, y, reglaPaint);
+        for (int i = 0; i <= 10; i++) {
+            float x = x0 + largo * i / 10f;
+            float alto = i % 2 == 0 ? 18 * densidad : 9 * densidad;
+            reglaPaint.setStrokeWidth((i % 2 == 0 ? 2f : 1.2f) * densidad);
+            canvas.drawLine(x, y, x, y - alto, reglaPaint);
+        }
+        reglaPaint.setTextSize(13 * densidad);
+        reglaPaint.setTextAlign(Paint.Align.CENTER);
+        for (int i = 0; i <= 5; i++) canvas.drawText(String.valueOf(i), x0 + largo * i / 5f, y + 20 * densidad, reglaPaint);
+        reglaPaint.setColor(0xFFFF8A3D);
+        reglaPaint.setStrokeWidth(3f * densidad);
+        canvas.drawLine(x0, y - 26 * densidad, x0, y + 8 * densidad, reglaPaint);
+        canvas.drawLine(x0 + largo, y - 26 * densidad, x0 + largo, y + 8 * densidad, reglaPaint);
+    }
+
+    /** Ayudas del collage seleccionado: asas de las líneas, hueco en edición y foto arrastrada. */
+    private void dibujarEdicionCollage(Canvas canvas, Document d) {
+        Layer sel = d.activeLayer();
+        if (sel == null || !sel.esCollage()) return;
+        Collage c = sel.collage;
+        float escala = Math.max(0.0001f, escalaMatriz(sel) * getViewScale());
+        int save = canvas.save();
+        canvas.concat(sel.matrix);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (huecoEditado >= 0 && capaHueco == sel && huecoEditado < c.numHuecos()) {
+            Collage.Hueco h = c.huecos()[huecoEditado];
+            int g = canvas.save();
+            if (h.angulo != 0) canvas.rotate(h.angulo, h.r.centerX(), h.r.centerY());
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(4f * densidad / escala);
+            p.setColor(0xCC000000);
+            canvas.drawRect(h.r, p);
+            p.setStrokeWidth(2.5f * densidad / escala);
+            p.setColor(Tema.TURQUESA);
+            canvas.drawRect(h.r, p);
+            canvas.restoreToCount(g);
+        } else if (modo != ARRASTRE_FOTO) {
+            // Asas en las líneas que se pueden arrastrar.
+            p.setStyle(Paint.Style.FILL);
+            for (Collage.Divisor dv : c.divisores()) {
+                float cx = dv.zona.centerX();
+                float cy = dv.zona.centerY();
+                float l = 14f * densidad / escala;
+                float a = 4f * densidad / escala;
+                RectF r = dv.vertical ? new RectF(cx - a, cy - l, cx + a, cy + l) : new RectF(cx - l, cy - a, cx + l, cy + a);
+                p.setColor(0xAA000000);
+                RectF s = new RectF(r);
+                s.inset(-1.5f * densidad / escala, -1.5f * densidad / escala);
+                canvas.drawRoundRect(s, a * 1.5f, a * 1.5f, p);
+                p.setColor(modo == DIVISOR && divisor != null && java.util.Arrays.equals(dv.ruta, divisor.ruta)
+                        && dv.indice == divisor.indice ? Tema.NARANJA : 0xFFFFFFFF);
+                canvas.drawRoundRect(r, a, a, p);
+            }
+        }
+        if (modo == ARRASTRE_FOTO && arrastrando) {
+            if (huecoDestino >= 0 && huecoDestino != huecoOrigen && huecoDestino < c.numHuecos()) {
+                Collage.Hueco h = c.huecos()[huecoDestino];
+                int g = canvas.save();
+                if (h.angulo != 0) canvas.rotate(h.angulo, h.r.centerX(), h.r.centerY());
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0x552EC4B6);
+                canvas.drawRect(h.r, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(3f * densidad / escala);
+                p.setColor(Tema.TURQUESA);
+                canvas.drawRect(h.r, p);
+                canvas.restoreToCount(g);
+            }
+            float[] a = enCapa(sel, downX, downY);
+            float[] b = enCapa(sel, dedoX, dedoY);
+            if (a != null && b != null && huecoOrigen >= 0 && huecoOrigen < c.numHuecos()) {
+                Collage.Hueco h = c.huecos()[huecoOrigen];
+                float k = 0.55f;
+                int g = canvas.saveLayerAlpha(null, 210);
+                canvas.translate(b[0], b[1]);
+                canvas.scale(k, k);
+                canvas.translate(-h.r.centerX(), -h.r.centerY());
+                c.dibujarHueco(canvas, huecoOrigen);
+                canvas.restoreToCount(g);
+            }
+        }
+        canvas.restoreToCount(save);
+    }
+
+    private static float escalaMatriz(Layer l) {
+        float[] v = new float[9];
+        l.matrix.getValues(v);
+        return (float) Math.hypot(v[Matrix.MSCALE_X], v[Matrix.MSKEW_Y]);
     }
 
     private void dibujarSeleccion(Canvas canvas, Layer sel) {
@@ -532,6 +1008,12 @@ public class TracingView extends View {
                 {r * .7f, r * .7f}, {-r * .7f, r * .7f}, {r * .7f, -r * .7f}, {-r * .7f, -r * .7f}};
         for (int i = d.layers.size() - 1; i >= 0; i--) {
             Layer l = d.layers.get(i);
+            if (l.esCollage()) {
+                if (!l.visible || l.opacity < 10) continue;
+                float[] p = enCapa(l, x, y);
+                if (p != null && p[0] >= 0 && p[1] >= 0 && p[0] <= l.collage.ancho && p[1] <= l.collage.alto) return i;
+                continue;
+            }
             Bitmap b = l.display;
             if (!l.visible || b == null || b.isRecycled() || l.opacity < 10) continue;
             l.matrizDibujo(tmp);
@@ -612,6 +1094,8 @@ public class TracingView extends View {
                     empezarTrazo(x, y);
                 } else if (varita || sel == null) {
                     modo = VISTA;
+                } else if (sel.esCollage() && empezarCollage(sel, x, y)) {
+                    // Modo ya elegido: línea, foto o encuadre.
                 } else if (esquinaCercana(sel, x, y) >= 0) {
                     modo = ESQUINA;
                     RectF caja = sel.contenido();
@@ -636,6 +1120,17 @@ public class TracingView extends View {
                     id1 = e.getPointerId(1);
                     Layer sel = d.activeLayer();
                     float x0 = e.getX(0), y0 = e.getY(0), x1 = e.getX(1), y1 = e.getY(1);
+                    if (modo == HUECO) {
+                        // Dos dedos en el hueco: zoom de la foto dentro de él.
+                        modo = HUECO2;
+                        iniciarDos(e);
+                        break;
+                    }
+                    if (modo == DIVISOR || modo == ARRASTRE_FOTO) {
+                        if (modo == DIVISOR && sel != null && collageInicio != null) sel.collage = collageInicio;
+                        arrastrando = false;
+                        cambioCollage = null;
+                    }
                     boolean sobre = !varita && sel != null && (dentroDeCapa(sel, x0, y0)
                             || dentroDeCapa(sel, x1, y1)
                             || dentroDeCapa(sel, (x0 + x1) / 2f, (y0 + y1) / 2f));
@@ -650,6 +1145,10 @@ public class TracingView extends View {
                     dosDedos(e);
                     break;
                 }
+                if (modo == HUECO2) {
+                    zoomHueco(e);
+                    break;
+                }
                 int idx = e.findPointerIndex(id0);
                 if (idx < 0) idx = 0;
                 float x = e.getX(idx);
@@ -661,6 +1160,12 @@ public class TracingView extends View {
                 if (!movido) {
                     if (Math.hypot(x - downX, y - downY) < slop) break;
                     movido = true;
+                }
+                if (modo == DIVISOR || modo == ARRASTRE_FOTO || modo == HUECO) {
+                    moverCollage(x, y);
+                    lastX = x;
+                    lastY = y;
+                    break;
                 }
                 unDedo(x, y);
                 lastX = x;
@@ -688,6 +1193,7 @@ public class TracingView extends View {
                     lastY = e.getY(queda);
                     if (modo == CAPA2) modo = CAPA;
                     else if (modo == VISTA2) modo = VISTA;
+                    else if (modo == HUECO2) modo = HUECO;
                 }
                 break;
             }
@@ -696,12 +1202,19 @@ public class TracingView extends View {
                     terminarTrazo();
                 } else if (!movido) {
                     toque(e.getX(), e.getY());
+                } else if (modo == ARRASTRE_FOTO) {
+                    soltarFoto();
                 }
                 terminarGesto();
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
                 if (trazando) cancelarTrazo();
+                if ((modo == DIVISOR || modo == HUECO || modo == HUECO2) && collageInicio != null) {
+                    Layer sel = d.activeLayer();
+                    if (sel != null && sel.esCollage()) sel.collage = collageInicio;
+                    cambioCollage = null;
+                }
                 terminarGesto();
                 break;
         }
@@ -808,7 +1321,120 @@ public class TracingView extends View {
         imanPegado = pega;
     }
 
+    // ------------------------------------------------------------------
+    // Collage: líneas, intercambio de fotos y encuadre dentro del hueco
+    // ------------------------------------------------------------------
+
+    /** Elige el modo al tocar un collage seleccionado. False si es un gesto normal de capa. */
+    private boolean empezarCollage(Layer sel, float x, float y) {
+        Collage c = sel.collage;
+        float[] p = enCapa(sel, x, y);
+        if (p == null) return false;
+        collageInicio = c;
+        inicioCollage = p;
+        dedoX = x;
+        dedoY = y;
+        arrastrando = false;
+        cambioCollage = null;
+        if (huecoEditado >= 0 && capaHueco == sel && !huecoValido()) setHuecoEditado(null, -1);
+        if (huecoEditado >= 0 && capaHueco == sel) {
+            if (c.huecoEn(p[0], p[1]) == huecoEditado && c.fotoEn(huecoEditado) != null) {
+                modo = HUECO;
+                return true;
+            }
+            return false;
+        }
+        if (esquinaCercana(sel, x, y) >= 0) return false;
+        float escala = Math.max(0.0001f, escalaMatriz(sel) * getViewScale());
+        Collage.Divisor dv = c.divisorEn(p[0], p[1], 14f * densidad / escala);
+        if (dv != null) {
+            modo = DIVISOR;
+            divisor = dv;
+            return true;
+        }
+        int h = c.huecoEn(p[0], p[1]);
+        if (h >= 0 && c.fotoEn(h) != null && c.numHuecos() > 1) {
+            modo = ARRASTRE_FOTO;
+            huecoOrigen = h;
+            huecoDestino = -1;
+            return true;
+        }
+        return false;
+    }
+
+    private void moverCollage(float x, float y) {
+        Layer sel = document.activeLayer();
+        if (sel == null || !sel.esCollage() || collageInicio == null) return;
+        float[] p = enCapa(sel, x, y);
+        if (p == null) return;
+        dedoX = x;
+        dedoY = y;
+        if (modo == DIVISOR) {
+            float delta = divisor.vertical ? p[0] - inicioCollage[0] : p[1] - inicioCollage[1];
+            sel.collage = collageInicio.moverDivisor(divisor, delta);
+            cambioCollage = "Tamaño de los huecos";
+        } else if (modo == ARRASTRE_FOTO) {
+            arrastrando = true;
+            huecoDestino = sel.collage.huecoEn(p[0], p[1]);
+        } else if (modo == HUECO) {
+            float[] q = enCapa(sel, lastX, lastY);
+            if (q == null) return;
+            Collage c = sel.collage;
+            if (c == null || capaHueco != sel || !huecoValido()) {
+                setHuecoEditado(null, -1);
+                return;
+            }
+            Collage.Hueco h = c.huecos()[huecoEditado];
+            float[] a = Collage.local(h, q[0], q[1]);
+            float[] b = Collage.local(h, p[0], p[1]);
+            Collage.Foto f = c.fotoEn(huecoEditado);
+            if (f == null) return;
+            sel.collage = c.conAjuste(huecoEditado,
+                    Collage.moverEncuadre(h, f, c.ajusteEn(huecoEditado), b[0] - a[0], b[1] - a[1]));
+            cambioCollage = "Encuadre de la foto";
+        }
+        invalidate();
+    }
+
+    private void zoomHueco(MotionEvent e) {
+        int i0 = e.findPointerIndex(id0);
+        int i1 = e.findPointerIndex(id1);
+        Layer sel = document.activeLayer();
+        if (i0 < 0 || i1 < 0 || sel == null || !sel.esCollage() || huecoEditado < 0) return;
+        float x0 = e.getX(i0), y0 = e.getY(i0), x1 = e.getX(i1), y1 = e.getY(i1);
+        float dist = (float) Math.hypot(x1 - x0, y1 - y0);
+        float factor = prevDist > 8 * densidad && dist > 8 * densidad ? dist / prevDist : 1f;
+        Collage c = sel.collage;
+        if (c == null || capaHueco != sel || !huecoValido()) return;
+        Collage.Ajuste a = c.ajusteEn(huecoEditado);
+        sel.collage = c.conAjuste(huecoEditado, new Collage.Ajuste(a.zoom * factor, a.dx, a.dy));
+        cambioCollage = "Encuadre de la foto";
+        prevDist = dist;
+        prevMidX = (x0 + x1) / 2f;
+        prevMidY = (y0 + y1) / 2f;
+        movido = true;
+        invalidate();
+    }
+
+    private void soltarFoto() {
+        Layer sel = document.activeLayer();
+        if (sel == null || !sel.esCollage() || !arrastrando) return;
+        if (huecoDestino >= 0 && huecoDestino != huecoOrigen) {
+            sel.collage = sel.collage.intercambiar(huecoOrigen, huecoDestino);
+            cambioCollage = "Intercambiar fotos";
+        }
+    }
+
     private void terminarGesto() {
+        if (cambioCollage != null) {
+            String etiqueta = cambioCollage;
+            cambioCollage = null;
+            if (oyente != null) oyente.alTerminarCollage(etiqueta);
+        }
+        arrastrando = false;
+        huecoOrigen = huecoDestino = -1;
+        collageInicio = null;
+        divisor = null;
         boolean vista = (modo == VISTA || modo == VISTA2) && movido;
         if (modo == VISTA || modo == VISTA2) clampViewTranslation();
         if (vista && oyente != null) oyente.alTerminarVista();
@@ -922,6 +1548,29 @@ public class TracingView extends View {
         }
         int hit = capaEn(x, y);
         Layer sel = document.activeLayer();
+        if (huecoEditado >= 0) {
+            boolean dentro = false;
+            if (sel != null && sel == capaHueco && sel.esCollage()) {
+                float[] p = enCapa(sel, x, y);
+                dentro = p != null && sel.collage.huecoEn(p[0], p[1]) == huecoEditado;
+            }
+            if (!dentro) {
+                oyente.alSalirHueco();
+                return;
+            }
+        }
+        if (sel != null && sel.esCollage() && hit == document.active) {
+            float[] p = enCapa(sel, x, y);
+            int h = p == null ? -1 : sel.collage.huecoEn(p[0], p[1]);
+            if (h >= 0 && doble) {
+                oyente.alDobleToqueHueco(hit, h);
+                return;
+            }
+            if (h >= 0 && sel.collage.fotoEn(h) == null) {
+                oyente.alTocarHuecoVacio(hit, h);
+                return;
+            }
+        }
         if (hit < 0 && doble && sel != null && sel.esTexto() && dentroDeCapa(sel, x, y)) hit = document.active;
         if (hit >= 0) {
             if (hit != document.active) oyente.alSeleccionar(hit);

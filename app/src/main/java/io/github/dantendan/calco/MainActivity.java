@@ -30,7 +30,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 import io.github.dantendan.calco.ui.Anfitrion;
 import io.github.dantendan.calco.ui.Avisos;
@@ -38,7 +39,14 @@ import io.github.dantendan.calco.ui.BarraInferior;
 import io.github.dantendan.calco.ui.BarraSuperior;
 import io.github.dantendan.calco.ui.Hoja;
 import io.github.dantendan.calco.ui.HojaAnadir;
+import io.github.dantendan.calco.ui.HojaAuto;
+import io.github.dantendan.calco.ui.HojaColorFranja;
 import io.github.dantendan.calco.ui.HojaExportar;
+import io.github.dantendan.calco.ui.HojaHueco;
+import io.github.dantendan.calco.ui.HojaMeme;
+import io.github.dantendan.calco.ui.HojaModos;
+import io.github.dantendan.calco.ui.HojaRecorte;
+import io.github.dantendan.calco.ui.Inicio;
 import io.github.dantendan.calco.ui.HojaStickers;
 import io.github.dantendan.calco.ui.HojaTexto;
 import io.github.dantendan.calco.ui.PanelCapas;
@@ -52,6 +60,8 @@ import io.github.dantendan.calco.ui.Tema;
 public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, TracingView.Oyente {
 
     private static final int REQ_OPEN = 101;
+    private static final int REQ_COLLAGE = 103;
+    private static final int REQ_HUECO = 104;
 
     private FrameLayout root;
     private TracingView tracing;
@@ -62,6 +72,18 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private FrameLayout hojaContenedor;
     private Hoja hoja;
     private View emptyView;
+    private Inicio inicio;
+    private MesaLuz mesa;
+    private int modo = MODO_EDITAR;
+    private int modoPendiente = -1;
+    /** Fotos que esperan su collage (al elegir más de 9). */
+    private final List<Uri> pendientes = new ArrayList<>();
+    private Layer capaHuecoPendiente;
+    private int huecoPendiente = -1;
+    private TextView lockParte;
+    private boolean volCombo;
+    private boolean herramientaDesdeRecorte;
+    private boolean previaMesa;
     private LinearLayout pildora;
     private LinearLayout lockHint;
     private Avisos avisos;
@@ -77,7 +99,6 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     private boolean locked;
     private boolean varita;
-    private boolean rejillaOn;
     private boolean destroyed;
     private boolean volumeUpHeld;
     private boolean volumeDownHeld;
@@ -105,10 +126,12 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         editor = new Editor(presupuestoHistorial());
         editor.setOyente(this);
         exportador = new Exportador(this);
+        mesa = new MesaLuz(this);
 
         buildUi();
         setContentView(root);
         editor.setLienzo(tracing);
+        mesa.aplicar(tracing, getResources().getDisplayMetrics());
 
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -187,64 +210,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     }
 
     private void buildEmptyView() {
-        ScrollView sv = new ScrollView(this);
-        sv.setFillViewport(true);
-        sv.setVerticalScrollBarEnabled(false);
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(28), dp(24), dp(28), dp(24));
-
-        ImageView punto = new ImageView(this);
-        punto.setImageResource(R.drawable.punto_idle);
-        punto.setAdjustViewBounds(true);
-        punto.setContentDescription("Punto, la mascota de Calco Studio");
-        box.addView(punto, new LinearLayout.LayoutParams(dp(170), dp(186)));
-        ObjectAnimator flota = ObjectAnimator.ofFloat(punto, "translationY", 0f, -dp(8));
-        flota.setDuration(1800);
-        flota.setRepeatMode(ValueAnimator.REVERSE);
-        flota.setRepeatCount(ValueAnimator.INFINITE);
-        flota.setInterpolator(new DecelerateInterpolator());
-        flota.start();
-
-        TextView title = Tema.texto(this, "Calco Studio", 36f, Tema.CREMA);
-        title.setTypeface(Tema.fuenteTitulo(this));
-        title.setGravity(Gravity.CENTER);
-        title.setPadding(0, dp(10), 0, 0);
-        box.addView(title);
-
-        TextView sub = Tema.texto(this, "Calca, recorta y crea", 16f, Tema.SUAVE);
-        sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, dp(2), 0, dp(24));
-        box.addView(sub);
-
-        LinearLayout open = Tema.botonPrincipal(this, R.drawable.ic_anadir_imagen, "Abrir una imagen",
-                this::abrirImagen);
-        open.setMinimumHeight(dp(56));
-        open.setPadding(dp(24), dp(10), dp(28), dp(10));
-        box.addView(open, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout misStickers = Tema.botonSecundario(this, R.drawable.ic_sticker, "Mis stickers",
-                this::mostrarStickers);
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = dp(12);
-        box.addView(misStickers, mlp);
-
-        TextView note = Tema.texto(this,
-                "Quítale el fondo, conviértela en sticker o bloquea la pantalla para calcarla en papel.",
-                13.5f, Tema.SUAVE);
-        note.setGravity(Gravity.CENTER);
-        note.setLineSpacing(dp(2), 1f);
-        note.setMaxWidth(dp(300));
-        note.setPadding(0, dp(20), 0, 0);
-        box.addView(note);
-
-        sv.addView(box, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        emptyView = sv;
+        inicio = new Inicio(this);
+        emptyView = inicio.vista;
         root.addView(emptyView, match());
+        inicio.refrescarRecientes();
     }
 
     private void buildPildora() {
@@ -334,6 +303,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView s = Tema.texto(this, "Para salir: VOL+ y VOL− a la vez,\n"
                 + "o dos dedos quietos 3 segundos.", 15f, Tema.TEXTO);
+        lockHintTexto = s;
         s.setGravity(Gravity.CENTER);
         s.setLineSpacing(dp(3), 1f);
         lockHint.addView(s, new LinearLayout.LayoutParams(
@@ -343,7 +313,21 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         lp.leftMargin = lp.rightMargin = dp(20);
         root.addView(lockHint, lp);
+
+        // «Parte 2 de 6» mientras se calca por partes.
+        lockParte = Tema.texto(this, "", 15f, Tema.CREMA);
+        lockParte.setTypeface(Tema.medio());
+        lockParte.setPadding(dp(14), dp(6), dp(14), dp(6));
+        lockParte.setBackground(Tema.redondo(0xCC141A2E, dp(14)));
+        lockParte.setVisibility(View.GONE);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        plp.topMargin = dp(12);
+        root.addView(lockParte, plp);
     }
+
+    private TextView lockHintTexto;
 
     private void aplicarInsets() {
         barraSup.vista.setPadding(dp(4) + insetLeft, dp(4) + insetTop, dp(8) + insetRight, dp(4));
@@ -394,8 +378,20 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     public void alCambiar() {
         if (destroyed) return;
+        barraSup.ponerModo(modo);
         barraSup.actualizar(editor);
         barraInf.actualizar(editor);
+        if (hoja != null && hoja.requiereCollage() && editor.collageSeleccionado() == null) cerrarHoja();
+        if (hoja instanceof HojaColorFranja
+                && (editor.seleccionada() == null || !Editor.esFranja(editor.seleccionada()))) {
+            cerrarHoja();
+        }
+        Layer ch = tracing.capaHueco();
+        if (ch != null && (!editor.documento().layers.contains(ch) || ch != editor.seleccionada()
+                || !tracing.huecoValido())) {
+            tracing.setHuecoEditado(null, -1);
+            if (hoja instanceof HojaHueco) cerrarHoja();
+        }
         if (herramienta != TracingView.SIN_HERRAMIENTA && editor.seleccionada() == null) {
             herramienta(TracingView.SIN_HERRAMIENTA);
         }
@@ -403,7 +399,18 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             if (hoja.requiereCapa() && editor.seleccionada() == null) cerrarHoja();
             else hoja.sincronizar();
         }
-        emptyView.setVisibility(editor.vacio() && !locked ? View.VISIBLE : View.GONE);
+        boolean verInicio = editor.vacio() && !locked;
+        if (verInicio && emptyView.getVisibility() != View.VISIBLE) {
+            inicio.refrescarRecientes();
+            inicio.animar();
+        } else if (!verInicio) {
+            inicio.parar();
+        }
+        emptyView.setVisibility(verInicio ? View.VISIBLE : View.GONE);
+        // Fondo de vista previa solo mientras se recorta (hoja o herramienta lanzada desde ella).
+        boolean recorte = !locked && (hoja instanceof HojaRecorte
+                || (herramienta != TracingView.SIN_HERRAMIENTA && herramientaDesdeRecorte));
+        tracing.setFondoVista(recorte ? HojaRecorte.fondoVista(this) : -1);
         boolean barra = !locked && hoja == null && herramienta == TracingView.SIN_HERRAMIENTA && !editor.vacio();
         barraInf.vista.setVisibility(barra ? View.VISIBLE : View.GONE);
         // Con la hoja de Exportar abierta se ve el resultado tal cual, sin marco.
@@ -533,6 +540,9 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     @Override
     public void herramienta(int h) {
+        // Se apunta antes de cerrar la hoja: la vista previa sigue con la herramienta.
+        herramientaDesdeRecorte = h != TracingView.SIN_HERRAMIENTA
+                && (hoja instanceof HojaRecorte || (herramienta != TracingView.SIN_HERRAMIENTA && herramientaDesdeRecorte));
         boolean si = h != TracingView.SIN_HERRAMIENTA;
         if (si && (locked || editor.seleccionada() == null)) return;
         if (si) quitarHoja();
@@ -580,14 +590,14 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     @Override
     public void alternarRejilla() {
-        rejillaOn = !rejillaOn;
-        tracing.setGridEnabled(rejillaOn);
-        barraInf.actualizar(editor);
+        mesa.rejilla = !mesa.rejilla;
+        mesa.guardar();
+        aplicarMesa();
     }
 
     @Override
     public boolean rejilla() {
-        return rejillaOn;
+        return mesa.rejilla;
     }
 
     @Override
@@ -662,15 +672,503 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_OPEN && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            loadUri(data.getData());
+        if (requestCode == REQ_OPEN) {
+            if (resultCode == RESULT_OK && data != null && esContent(data.getData())) {
+                loadUri(data.getData());
+            } else {
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    aviso("No se pudo abrir la imagen", null, null);
+                }
+                modoPendiente = -1;
+            }
+        } else if (requestCode == REQ_COLLAGE) {
+            if (resultCode == RESULT_OK && data != null) {
+                List<Uri> uris = urisDe(data);
+                if (uris.isEmpty()) aviso("No se pudieron abrir las fotos", null, null);
+                else fotosElegidas(uris);
+            }
+        } else if (requestCode == REQ_HUECO) {
+            if (resultCode == RESULT_OK && data != null && esContent(data.getData())) {
+                fotoParaHueco(data.getData());
+            } else {
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    aviso("No se pudo abrir la imagen", null, null);
+                }
+                capaHuecoPendiente = null;
+            }
         }
     }
 
+    /** Solo se aceptan URIs de contenido (nada de file:// ni otros esquemas). */
+    private static boolean esContent(Uri u) {
+        return u != null && "content".equals(u.getScheme());
+    }
+
+    private static List<Uri> urisDe(Intent data) {
+        List<Uri> out = new ArrayList<>();
+        android.content.ClipData cd = data.getClipData();
+        if (cd != null) {
+            for (int i = 0; i < cd.getItemCount(); i++) {
+                Uri u = cd.getItemAt(i).getUri();
+                if (esContent(u) && !out.contains(u)) out.add(u);
+            }
+        }
+        if (out.isEmpty() && esContent(data.getData())) out.add(data.getData());
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // Modos
+    // ------------------------------------------------------------------
+
+    @Override
+    public int modo() {
+        return modo;
+    }
+
+    @Override
+    public void mostrarModos() {
+        if (locked) return;
+        abrirHoja(new HojaModos(this));
+    }
+
+    @Override
+    public void elegirModo(int m) {
+        if (locked) return;
+        modo = m;
+        if (hoja instanceof HojaModos) cerrarHoja();
+        if (m == MODO_COLLAGE) {
+            Layer k = editor.ultimoCollage();
+            if (k != null) {
+                editor.seleccionar(editor.documento().layers.indexOf(k));
+                abrirHoja(new HojaAuto(this));
+            } else if (editor.vacio()) {
+                abrirCollage();
+            } else {
+                autoCollage();
+            }
+            alCambiar();
+            return;
+        }
+        if (editor.vacio()) {
+            modoPendiente = m;
+            alCambiar();
+            abrirImagen();
+            return;
+        }
+        accionDeModo(m, false);
+        alCambiar();
+    }
+
+    /** Lo que hace cada modo con una imagen ya abierta. */
+    private void accionDeModo(int m, boolean recienAbierta) {
+        switch (m) {
+            case MODO_CALCAR:
+                editor.seleccionar(-1);
+                pista("calcar15", "Pon el papel encima y pulsa «Calcar». La rejilla y la mesa de luz están abajo.");
+                break;
+            case MODO_STICKER: {
+                Layer l = editor.seleccionada();
+                if (l == null || l.esTexto() || l.esCollage()) {
+                    for (int i = editor.numCapas() - 1; i >= 0; i--) {
+                        Layer o = editor.documento().layers.get(i);
+                        if (!o.esTexto() && !o.esCollage() && !Editor.esFranja(o)) {
+                            editor.seleccionar(i);
+                            break;
+                        }
+                    }
+                }
+                if (editor.seleccionada() != null && !editor.seleccionada().esTexto()) {
+                    abrirHoja(new HojaRecorte(this));
+                }
+                pista("sticker15", "Elige cuánto fondo quitar y pulsa «Sticker» arriba para añadirlo a WhatsApp");
+                break;
+            }
+            case MODO_MEME:
+                abrirHoja(new HojaMeme(this));
+                break;
+            default:
+                if (recienAbierta) {
+                    pista("mover14", "Mueve la capa con el dedo y pellizca para escalarla. "
+                            + "Para quitarle el fondo, usa «Quitar fondo» abajo.");
+                }
+                break;
+        }
+    }
+
+    @Override
+    public void mostrarExportar(int formato) {
+        if (locked) return;
+        if (!tracing.hasContent()) {
+            aviso("No hay ninguna capa visible", null, null);
+            return;
+        }
+        abrirHoja(new HojaExportar(this, exportador, formato));
+    }
+
+    @Override
+    public void abrirUri(Uri uri) {
+        if (locked || uri == null) return;
+        if (editor.lleno()) {
+            aviso("Máximo " + Editor.MAX_CAPAS + " capas. Colapsa o borra alguna.", null, null);
+            return;
+        }
+        loadUri(uri);
+    }
+
+    // ------------------------------------------------------------------
+    // Collage
+    // ------------------------------------------------------------------
+
+    @Override
+    public void abrirCollage() {
+        if (locked) return;
+        if (editor.lleno()) {
+            aviso("Máximo " + Editor.MAX_CAPAS + " capas. Un collage cuenta como una.", null, null);
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        try {
+            startActivityForResult(intent, REQ_COLLAGE);
+            pista("collage_elegir", "Elige de 2 a 9 fotos (mantén pulsada una para marcar varias)");
+        } catch (Exception e) {
+            Intent doc = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            doc.addCategory(Intent.CATEGORY_OPENABLE);
+            doc.setType("image/*");
+            doc.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+            try {
+                startActivityForResult(doc, REQ_COLLAGE);
+            } catch (Exception e2) {
+                aviso("No hay ninguna app para elegir imágenes", null, null);
+            }
+        }
+    }
+
+    /** Llegan las fotos del selector: con más de 9 se propone dividir. */
+    private void fotosElegidas(List<Uri> uris) {
+        if (uris.isEmpty() || destroyed) return;
+        if (uris.size() > Collage.MAX_FOTOS) {
+            int n = uris.size();
+            int partes = (n + Collage.MAX_FOTOS - 1) / Collage.MAX_FOTOS;
+            String[] opciones = {"Dividir en " + partes + " collages (" + Collage.MAX_FOTOS + " + "
+                    + (n - Collage.MAX_FOTOS) + (partes > 2 ? "…" : "") + ")",
+                    "Solo las " + Collage.MAX_FOTOS + " primeras"};
+            io.github.dantendan.calco.ui.Dialogos.elegir(this, "Has elegido " + n + " fotos; un collage admite "
+                    + Collage.MAX_FOTOS, opciones, w -> {
+                pendientes.clear();
+                if (w == 0) pendientes.addAll(uris.subList(Collage.MAX_FOTOS, n));
+                crearCollageDe(new ArrayList<>(uris.subList(0, Collage.MAX_FOTOS)));
+            });
+            return;
+        }
+        crearCollageDe(uris);
+    }
+
+    @Override
+    public int fotosPendientes() {
+        return pendientes.size();
+    }
+
+    @Override
+    public void siguienteCollage() {
+        if (pendientes.isEmpty() || locked) return;
+        List<Uri> lote = new ArrayList<>(pendientes.subList(0, Math.min(Collage.MAX_FOTOS, pendientes.size())));
+        pendientes.subList(0, lote.size()).clear();
+        cerrarHoja();
+        // Se sustituye solo el collage actual (y sus textos); el resto de capas se queda.
+        Layer viejo = editor.collageSeleccionado();
+        if (viejo == null) viejo = editor.ultimoCollage();
+        crearCollageDe(lote, viejo);
+    }
+
+    private void crearCollageDe(List<Uri> uris) {
+        crearCollageDe(uris, null);
+    }
+
+    /** Carga y analiza las fotos en segundo plano y crea el collage con la mejor propuesta. */
+    private void crearCollageDe(List<Uri> uris, Layer sustituir) {
+        final List<Layer> quitar = new ArrayList<>();
+        if (sustituir != null) {
+            quitar.add(sustituir);
+            for (Layer o : editor.documento().layers) {
+                if (o != sustituir && o.esTexto() && o.deCollage == sustituir.id) quitar.add(o);
+            }
+        }
+        final int libresTexto = Math.max(0, Editor.MAX_CAPAS - (editor.numCapas() - quitar.size()) - 1);
+        final android.content.ContentResolver cr = getContentResolver();
+        aviso(uris.size() == 1 ? "Preparando la foto…" : "Preparando " + uris.size() + " fotos…", null, null);
+        barraSup.ocupado(true);
+        Fotos.enFondo(() -> {
+            int lado = Fotos.ladoPara(uris.size());
+            List<Collage.Foto> fs = new ArrayList<>();
+            for (Uri u : uris) {
+                try {
+                    fs.add(Fotos.cargar(cr, u, lado));
+                } catch (Throwable ignored) {
+                    // Una foto que no se puede leer no impide el collage.
+                }
+            }
+            if (fs.isEmpty()) return null;
+            Collage.Foto[] arr = fs.toArray(new Collage.Foto[0]);
+            List<AutoCollage.Propuesta> ps = AutoCollage.proponer(arr, null, 1, libresTexto);
+            return ps.isEmpty() ? null : ps.get(0).collage;
+        }, c -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            if (c == null) {
+                aviso("No se pudieron abrir las fotos", null, null);
+                return;
+            }
+            if (c.fotos.length < uris.size()) aviso("Alguna foto no se pudo abrir", null, null);
+            Layer l;
+            if (!quitar.isEmpty() && editor.documento().layers.containsAll(quitar)) {
+                l = editor.reemplazarPorCollage(quitar, c, "Siguiente collage");
+                if (l != null) aviso("Collage anterior sustituido", "DESHACER", this::deshacer);
+            } else {
+                l = editor.crearCollage(c, "Collage");
+            }
+            if (l == null) {
+                aviso("No caben más capas", null, null);
+                return;
+            }
+            modo = MODO_COLLAGE;
+            asegurar(c);
+            abrirHoja(new HojaAuto(this));
+            pista("collage15", "Toca otra propuesta para probarla, o 🎲 Sorpréndeme. Todo se deshace con ↶.");
+        }, t -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            alSinMemoria();
+        });
+    }
+
+    @Override
+    public void autoCollage() {
+        if (locked) return;
+        Layer k = editor.collageSeleccionado();
+        if (k == null) k = editor.ultimoCollage();
+        if (k != null) {
+            editor.seleccionar(editor.documento().layers.indexOf(k));
+            abrirHoja(new HojaAuto(this));
+            return;
+        }
+        // Sin collage: las fotos del lienzo se convierten en uno (o en un marco si es una).
+        List<Layer> capas = new ArrayList<>();
+        for (int i = editor.numCapas() - 1; i >= 0 && capas.size() < Collage.MAX_FOTOS; i--) {
+            Layer o = editor.documento().layers.get(i);
+            if (o.visible && !o.esTexto() && !o.esCollage() && !Editor.esFranja(o)
+                    && o.source != null && !o.source.isRecycled()) {
+                capas.add(0, o);
+            }
+        }
+        if (capas.isEmpty()) {
+            abrirCollage();
+            return;
+        }
+        // Copias propias: las fotos del collage no dependen de la vida de esas capas.
+        final List<Bitmap> copias = new ArrayList<>();
+        try {
+            // Copias ya reducidas al tamaño de hueco: con 9 capas no se duplica la memoria de las fotos.
+            int lado = Fotos.ladoPara(capas.size());
+            for (Layer o : capas) {
+                Bitmap src = o.source;
+                float esc = Math.min(1f, lado / (float) Math.max(src.getWidth(), src.getHeight()));
+                Bitmap b = esc < 1f
+                        ? Bitmap.createScaledBitmap(src, Math.max(1, Math.round(src.getWidth() * esc)),
+                        Math.max(1, Math.round(src.getHeight() * esc)), true)
+                        : src.copy(Bitmap.Config.ARGB_8888, false);
+                if (b == src) b = src.copy(Bitmap.Config.ARGB_8888, false);
+                copias.add(b);
+            }
+        } catch (OutOfMemoryError e) {
+            for (Bitmap b : copias) if (b != null) b.recycle();
+            alSinMemoria();
+            return;
+        }
+        final int libresTexto = Math.max(0, Editor.MAX_CAPAS - (editor.numCapas() - capas.size()) - 1);
+        barraSup.ocupado(true);
+        Fotos.enFondo(() -> {
+            Collage.Foto[] arr = new Collage.Foto[copias.size()];
+            for (int i = 0; i < arr.length; i++) {
+                Bitmap b = copias.get(i);
+                arr[i] = Fotos.analizar(null, b, b.getWidth(), b.getHeight());
+            }
+            List<AutoCollage.Propuesta> ps = AutoCollage.proponer(arr, null, 1, libresTexto);
+            return ps.isEmpty() ? null : ps.get(0).collage;
+        }, c -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            if (c == null || !editor.documento().layers.containsAll(capas)) return;
+            Layer l = editor.reemplazarPorCollage(capas, c, capas.size() == 1 ? "Marco automático" : "Collage automático");
+            if (l == null) return;
+            modo = MODO_COLLAGE;
+            abrirHoja(new HojaAuto(this));
+            aviso(capas.size() == 1 ? "Marcos para tu foto" : "Collage con tus " + capas.size() + " imágenes",
+                    "DESHACER", this::deshacer);
+        }, t -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            alSinMemoria();
+        });
+    }
+
+    @Override
+    public void sorprender() {
+        Layer l = editor.collageSeleccionado();
+        if (l == null || locked) return;
+        int libres = editor.capasLibres();
+        for (Layer o : editor.documento().layers) {
+            if (o.deCollage == l.id && o.esTexto() && o.textoInicial != null && o.textoInicial.equals(o.texto.texto)) {
+                libres++;
+            }
+        }
+        long semilla = System.nanoTime() ^ (long) (Math.random() * Long.MAX_VALUE);
+        Collage c = AutoCollage.sorprender(l.collage, semilla, libres);
+        editor.aplicarPlantilla(l, c, "Sorpréndeme");
+        asegurar(l.collage);
+        aviso("🎲 " + c.plantilla.nombre, "DESHACER", this::deshacer);
+    }
+
+    @Override
+    public void editarHueco(int hueco) {
+        Layer l = editor.collageSeleccionado();
+        if (l == null || locked) return;
+        tracing.setHuecoEditado(l, hueco);
+        abrirHoja(new HojaHueco(this, hueco));
+    }
+
+    @Override
+    public void salirHueco() {
+        tracing.setHuecoEditado(null, -1);
+        if (hoja instanceof HojaHueco) cerrarHoja();
+    }
+
+    @Override
+    public void cambiarFotoHueco(int hueco) {
+        Layer l = editor.collageSeleccionado();
+        if (l == null || locked) return;
+        capaHuecoPendiente = l;
+        huecoPendiente = hueco;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("image/*");
+        try {
+            startActivityForResult(intent, REQ_HUECO);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+            fallback.setType("image/*");
+            try {
+                startActivityForResult(fallback, REQ_HUECO);
+            } catch (Exception e2) {
+                aviso("No hay ninguna app para elegir imágenes", null, null);
+            }
+        }
+    }
+
+    private void fotoParaHueco(Uri uri) {
+        if (!esContent(uri)) {
+            capaHuecoPendiente = null;
+            return;
+        }
+        final Layer l = capaHuecoPendiente;
+        final int h = huecoPendiente;
+        capaHuecoPendiente = null;
+        if (l == null || l.collage == null) return;
+        final android.content.ContentResolver cr = getContentResolver();
+        int lado = Math.max(600, Math.min(2400, Math.round(l.collage.huecos()[Math.min(h, l.collage.numHuecos() - 1)]
+                .r.width() + l.collage.huecos()[Math.min(h, l.collage.numHuecos() - 1)].r.height())));
+        barraSup.ocupado(true);
+        Fotos.enFondo(() -> Fotos.cargar(cr, uri, lado), f -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            if (f == null || !editor.documento().layers.contains(l) || l.collage == null || h >= l.collage.numHuecos()) {
+                return;
+            }
+            editor.setCollage(l, l.collage.conFoto(h, f), "Cambiar foto");
+            asegurar(l.collage);
+        }, t -> {
+            if (destroyed) return;
+            barraSup.ocupado(editor.ocupado());
+            aviso("No se pudo abrir la imagen", null, null);
+        });
+    }
+
+    /** Recarga más grandes las fotos que lo necesiten (solo si siguen en el lienzo). */
+    @Override
+    public void asegurar(Collage c) {
+        if (c == null || destroyed) return;
+        Fotos.asegurarResolucion(getContentResolver(), c, this::fotoViva, () -> {
+            if (!destroyed && !isFinishing()) tracing.refresh();
+        });
+    }
+
+    /** ¿Está la foto en algún collage del documento? */
+    private boolean fotoViva(Collage.Foto f) {
+        if (destroyed || isFinishing()) return false;
+        for (Layer l : editor.documento().layers) {
+            if (l.collage == null) continue;
+            for (Collage.Foto o : l.collage.fotos) if (o == f) return true;
+        }
+        return false;
+    }
+
+    @Override
+    public void alTerminarCollage(String etiqueta) {
+        editor.confirmar(etiqueta);
+        Layer l = editor.collageSeleccionado();
+        if (l != null) asegurar(l.collage);
+        if ("Intercambiar fotos".equals(etiqueta)) aviso("Fotos intercambiadas", "DESHACER", this::deshacer);
+    }
+
+    @Override
+    public void alDobleToqueHueco(int capa, int hueco) {
+        editor.seleccionar(capa);
+        editarHueco(hueco);
+        pista("hueco15", "Arrastra para mover la foto en su hueco y pellizca para acercarla");
+    }
+
+    @Override
+    public void alTocarHuecoVacio(int capa, int hueco) {
+        editor.seleccionar(capa);
+        cambiarFotoHueco(hueco);
+    }
+
+    // ------------------------------------------------------------------
+    // Mesa de luz
+    // ------------------------------------------------------------------
+
+    @Override
+    public MesaLuz mesa() {
+        return mesa;
+    }
+
+    @Override
+    public void aplicarMesa() {
+        mesa.aplicar(tracing, getResources().getDisplayMetrics());
+        barraInf.actualizar(editor);
+        if (previaMesa) previaMesa(true);
+    }
+
+    @Override
+    public void previaMesa(boolean si) {
+        previaMesa = si;
+        if (locked) return;
+        setScreenBrightness(si ? mesa.brillo / 100f : -1f);
+        tracing.setTinte(si ? mesa.tinte() : 0);
+    }
+
     private void loadUri(Uri uri) {
+        if (!esContent(uri)) {
+            modoPendiente = -1;
+            aviso("No se pudo abrir la imagen", null, null);
+            return;
+        }
         new Thread(() -> {
             try {
-                Bitmap bitmap = decode(uri);
+                Bitmap bitmap = Fotos.decodificar(getContentResolver(), uri, 1800, null);
                 runOnUiThread(() -> {
                     if (destroyed) {
                         bitmap.recycle();
@@ -690,7 +1188,11 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                         aviso("Máximo " + Editor.MAX_CAPAS + " capas", null, null);
                         return;
                     }
-                    if (primera) {
+                    int m = modoPendiente;
+                    modoPendiente = -1;
+                    if (m >= 0) {
+                        accionDeModo(m, true);
+                    } else if (primera) {
                         pista("mover14", "Mueve la capa con el dedo y pellizca para escalarla. "
                                 + "Para quitarle el fondo, usa «Quitar fondo» abajo.");
                     } else if (editor.numCapas() == 2) {
@@ -701,91 +1203,12 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 final boolean memoria = t instanceof OutOfMemoryError;
                 runOnUiThread(() -> {
                     if (destroyed) return;
+                    modoPendiente = -1;
                     if (memoria) alSinMemoria();
                     else aviso("No se pudo abrir la imagen", null, null);
                 });
             }
         }, "calco-decode").start();
-    }
-
-    private Bitmap decode(Uri uri) throws IOException {
-        BitmapFactory.Options bounds = new BitmapFactory.Options();
-        bounds.inJustDecodeBounds = true;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("sin flujo");
-            BitmapFactory.decodeStream(in, null, bounds);
-        }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw new IOException("imagen no válida");
-        // Límite defensivo: imágenes de más de 60 Mpx no se abren (evita agotar la memoria).
-        if ((long) bounds.outWidth * bounds.outHeight > 60_000_000L) {
-            throw new IOException("imagen demasiado grande");
-        }
-        int sample = 1;
-        int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
-        while (maxDim / sample > 2400) sample *= 2;
-
-        BitmapFactory.Options opts = new BitmapFactory.Options();
-        opts.inSampleSize = sample;
-        opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        Bitmap bitmap;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("sin flujo");
-            bitmap = BitmapFactory.decodeStream(in, null, opts);
-        }
-        if (bitmap == null) throw new IOException("no se pudo decodificar");
-
-        int orientation = ExifInterface.ORIENTATION_NORMAL;
-        try (InputStream in = getContentResolver().openInputStream(uri)) {
-            if (in != null) {
-                orientation = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL);
-            }
-        } catch (Exception ignored) {
-        }
-        Matrix m = new Matrix();
-        switch (orientation) {
-            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL:
-                m.postScale(-1, 1);
-                break;
-            case ExifInterface.ORIENTATION_ROTATE_180:
-                m.postRotate(180);
-                break;
-            case ExifInterface.ORIENTATION_FLIP_VERTICAL:
-                m.postScale(1, -1);
-                break;
-            case ExifInterface.ORIENTATION_TRANSPOSE:
-                m.postRotate(90);
-                m.postScale(-1, 1);
-                break;
-            case ExifInterface.ORIENTATION_ROTATE_90:
-                m.postRotate(90);
-                break;
-            case ExifInterface.ORIENTATION_TRANSVERSE:
-                m.postRotate(270);
-                m.postScale(-1, 1);
-                break;
-            case ExifInterface.ORIENTATION_ROTATE_270:
-                m.postRotate(270);
-                break;
-            default:
-                break;
-        }
-        if (!m.isIdentity()) {
-            Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.getWidth(), bitmap.getHeight(), m, true);
-            if (rotated != bitmap) bitmap.recycle();
-            bitmap = rotated;
-        }
-        int w = bitmap.getWidth();
-        int h = bitmap.getHeight();
-        int dim = Math.max(w, h);
-        if (dim > 1800) {
-            float s = 1800f / dim;
-            Bitmap scaled = Bitmap.createScaledBitmap(bitmap,
-                    Math.max(1, Math.round(w * s)), Math.max(1, Math.round(h * s)), true);
-            bitmap.recycle();
-            bitmap = scaled;
-        }
-        return bitmap;
     }
 
     @Override
@@ -815,7 +1238,14 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         barraInf.vista.setVisibility(View.GONE);
         emptyView.setVisibility(View.GONE);
         barraSup.ocupado(false);
+        volCombo = false;
         tracing.setLocked(true);
+        tracing.setTinte(mesa.tinte());
+        if (tracing.partes()) tracing.irParte(tracing.parte());
+        lockHintTexto.setText(tracing.partes()
+                ? "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos.\nVOL+ hoja siguiente · VOL− anterior."
+                : "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos.");
+        actualizarParte(false);
 
         lockHint.animate().cancel();
         lockHint.setAlpha(1f);
@@ -833,15 +1263,32 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         unlockGraceUntil = SystemClock.uptimeMillis() + 800;
         lockHint.animate().cancel();
         lockHint.setVisibility(View.GONE);
+        lockParte.animate().cancel();
+        lockParte.setVisibility(View.GONE);
         tracing.setLocked(false);
+        tracing.setTinte(previaMesa ? mesa.tinte() : 0);
         exitImmersive();
         barraSup.vista.setVisibility(View.VISIBLE);
         alCambiar();
         aviso("Pantalla desbloqueada", null, null);
     }
 
+    /** «Parte 2 de 6» (visible mientras se calca por partes). */
+    private void actualizarParte(boolean destacar) {
+        if (!locked || !tracing.partes()) {
+            lockParte.setVisibility(View.GONE);
+            return;
+        }
+        lockParte.setText("Parte " + (tracing.parte() + 1) + " de " + tracing.numPartes());
+        lockParte.setContentDescription(lockParte.getText());
+        lockParte.setVisibility(View.VISIBLE);
+        lockParte.animate().cancel();
+        lockParte.setAlpha(1f);
+        lockParte.animate().alpha(destacar ? 0.55f : 0.55f).setStartDelay(2500).setDuration(600).start();
+    }
+
     private void enterImmersive() {
-        setScreenBrightness(1f);
+        setScreenBrightness(mesa.brillo / 100f);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = getWindow().getInsetsController();
             if (controller != null) {
@@ -887,15 +1334,31 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         if (!locked && isVolume && SystemClock.uptimeMillis() < unlockGraceUntil) return true;
         if (locked) {
             if (isVolume) {
+                // Las dos a la vez desbloquean; una sola (al soltarla sin que la otra se
+                // haya pulsado) pasa de hoja al calcar por partes.
+                boolean subir = code == KeyEvent.KEYCODE_VOLUME_UP;
                 if (event.getAction() == KeyEvent.ACTION_DOWN) {
                     if (event.getRepeatCount() == 0) {
-                        if (code == KeyEvent.KEYCODE_VOLUME_UP) volumeUpHeld = true;
+                        if (subir) volumeUpHeld = true;
                         else volumeDownHeld = true;
-                        if (volumeUpHeld && volumeDownHeld) unlockScreen();
+                        if (volumeUpHeld && volumeDownHeld) {
+                            volCombo = true;
+                            unlockScreen();
+                        }
                     }
                 } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                    if (code == KeyEvent.KEYCODE_VOLUME_UP) volumeUpHeld = false;
+                    boolean estaba = subir ? volumeUpHeld : volumeDownHeld;
+                    if (subir) volumeUpHeld = false;
                     else volumeDownHeld = false;
+                    if (estaba && !volCombo && tracing.partes()) {
+                        int antes = tracing.parte();
+                        tracing.irParte(antes + (subir ? 1 : -1));
+                        if (tracing.parte() != antes) {
+                            tracing.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                        }
+                        actualizarParte(true);
+                    }
+                    if (!volumeUpHeld && !volumeDownHeld) volCombo = false;
                 }
                 return true;
             }
@@ -909,6 +1372,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     public void onBackPressed() {
         if (locked) return;
         if (hoja != null) {
+            if (hoja instanceof HojaHueco) {
+                salirHueco();
+                return;
+            }
             cerrarHoja();
             return;
         }
@@ -952,13 +1419,34 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) soltarTeclasVolumen();
         if (hasFocus && locked && !destroyed) enterImmersive();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        soltarTeclasVolumen();
+    }
+
+    /**
+     * Si se pierde un ACTION_UP (diálogo del sistema, cambio de app), una tecla
+     * quedaría «pulsada» y bastaría la otra para desbloquear: se olvidan.
+     */
+    private void soltarTeclasVolumen() {
+        volumeUpHeld = false;
+        volumeDownHeld = false;
+        volCombo = false;
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         if (locked) enterImmersive();
+        if (editor.vacio() && !locked) {
+            inicio.refrescarRecientes();
+            inicio.animar();
+        }
         // Deshacer y rehacer se pintan siempre según el historial real.
         alCambiar();
     }

@@ -127,7 +127,7 @@ public final class PanelCapas extends Hoja {
                 outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), dp(8));
             }
         });
-        Bitmap m = miniatura(l.display);
+        Bitmap m = l.esCollage() ? miniaturaCollage(l.collage) : miniatura(l.display);
         if (m != null) mini.setImageBitmap(m);
         if (!l.visible) mini.setAlpha(0.4f);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(46), dp(46));
@@ -165,6 +165,9 @@ public final class PanelCapas extends Hoja {
             String t = l.texto.texto.replace('\n', ' ').trim();
             if (t.length() > 24) t = t.substring(0, 23) + "…";
             s = l.name != null && l.name.startsWith("Emoji") ? "Emoji" : "Texto · «" + t + "»";
+        } else if (l.esCollage()) {
+            int n = l.collage.fotos.length;
+            s = "Collage · " + l.collage.plantilla.nombre + " · " + n + (n == 1 ? " foto" : " fotos");
         } else if (io.github.dantendan.calco.Editor.esFranja(l)) {
             s = "Franja de color";
         } else if (l.flat) {
@@ -179,6 +182,18 @@ public final class PanelCapas extends Hoja {
         }
         if (l.opacity < 255) s += " · " + Math.round(l.opacity * 100f / 255f) + " %";
         return s;
+    }
+
+    private final WeakHashMap<io.github.dantendan.calco.Collage, Bitmap> minisCollage =
+            new WeakHashMap<>();
+
+    private Bitmap miniaturaCollage(io.github.dantendan.calco.Collage k) {
+        Bitmap m = minisCollage.get(k);
+        if (m == null) {
+            m = k.miniatura(dp(46) * 2, false);
+            if (m != null) minisCollage.put(k, m);
+        }
+        return m;
     }
 
     private Bitmap miniatura(Bitmap b) {

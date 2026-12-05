@@ -82,6 +82,11 @@ public abstract class Hoja {
         return false;
     }
 
+    /** Hojas del collage: se cierran si el collage deja de estar seleccionado. */
+    public boolean requiereCollage() {
+        return false;
+    }
+
     public void alCerrar() {
     }
 

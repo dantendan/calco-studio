@@ -2,11 +2,11 @@
 
 ## Punto (mascota)
 
-Punto, el espíritu de luz con un cristal de punto de guardado, es una de las mascotas de **Partida Guardada** y la de Calco Studio.
+Punto, el espíritu de luz con un cristal de punto de guardado, es una de las mascotas de **Partida 1: Guardada** y la de Calco Studio.
 
-© 2026 Partida Guardada. Todos los derechos reservados. Contacto: partida1guardada@gmail.com
+© 2026 Partida 1: Guardada. Todos los derechos reservados. Contacto: partida1guardada@gmail.com
 
-La licencia MIT del código **no** cubre a Punto ni el arte derivado (el icono de la app en `app/src/main/res/mipmap-*`, Punto dentro de la app en `app/src/main/res/drawable-nodpi/punto_*.webp`, los stickers de relleno `app/src/main/res/raw/relleno_*.webp`, y las imágenes de `arte/punto/` y de `docs/img/`). Puedes verlo y compilar la app con él, pero no reutilizar el personaje en otros proyectos sin permiso de Partida Guardada. Si haces un fork para publicarlo, cambia el icono y la mascota.
+La licencia MIT del código **no** cubre a Punto ni el arte derivado (el icono de la app en `app/src/main/res/mipmap-*`, Punto dentro de la app en `app/src/main/res/drawable-nodpi/punto_*.webp`, los stickers de relleno `app/src/main/res/raw/relleno_*.webp`, y las imágenes de `arte/punto/` y de `docs/img/`). Puedes verlo y compilar la app con él, pero no reutilizar el personaje en otros proyectos sin permiso de Partida 1: Guardada. Si haces un fork para publicarlo, cambia el icono y la mascota.
 
 ## Fuente Lilita One
 

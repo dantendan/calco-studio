@@ -234,7 +234,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         root.addView(pildora, lp);
     }
 
-    /** Píldora flotante que muestra la herramienta activa, sus opciones y ✕ para salir. */
+    /** Píldora flotante que muestra la herramienta activa, sus opciones y el botón de cierre. */
     private void rellenarPildora() {
         pildora.removeAllViews();
         if (herramienta == TracingView.SIN_HERRAMIENTA) return;
@@ -507,7 +507,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         }
         abrirHoja(new PanelCapas(this));
         if (editor.numCapas() > 1) {
-            pista("reordenar", "Arrastra el asa ⋮⋮ para cambiar el orden de las capas");
+            pista("reordenar", "Arrastra el asa para cambiar el orden de las capas");
         }
     }
 
@@ -787,16 +787,17 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 break;
             case MODO_STICKER: {
                 Layer l = editor.seleccionada();
-                if (l == null || l.esTexto() || l.esCollage()) {
+                if (l == null || l.esTexto() || l.esEmoji() || l.esCollage()) {
                     for (int i = editor.numCapas() - 1; i >= 0; i--) {
                         Layer o = editor.documento().layers.get(i);
-                        if (!o.esTexto() && !o.esCollage() && !Editor.esFranja(o)) {
+                        if (!o.esTexto() && !o.esEmoji() && !o.esCollage() && !Editor.esFranja(o)) {
                             editor.seleccionar(i);
                             break;
                         }
                     }
                 }
-                if (editor.seleccionada() != null && !editor.seleccionada().esTexto()) {
+                if (editor.seleccionada() != null && !editor.seleccionada().esTexto()
+                        && !editor.seleccionada().esEmoji()) {
                     abrirHoja(new HojaRecorte(this));
                 }
                 pista("sticker15", "Elige cuánto fondo quitar y pulsa «Sticker» arriba para añadirlo a WhatsApp");
@@ -955,7 +956,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             modo = MODO_COLLAGE;
             asegurar(c);
             abrirHoja(new HojaAuto(this));
-            pista("collage15", "Toca otra propuesta para probarla, o 🎲 Sorpréndeme. Todo se deshace con ↶.");
+            pista("collage15", "Toca otra propuesta para probarla, o pulsa «Sorpréndeme». Puedes deshacer los cambios.");
         }, t -> {
             if (destroyed) return;
             barraSup.ocupado(editor.ocupado());
@@ -977,7 +978,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         List<Layer> capas = new ArrayList<>();
         for (int i = editor.numCapas() - 1; i >= 0 && capas.size() < Collage.MAX_FOTOS; i--) {
             Layer o = editor.documento().layers.get(i);
-            if (o.visible && !o.esTexto() && !o.esCollage() && !Editor.esFranja(o)
+            if (o.visible && !o.esTexto() && !o.esEmoji() && !o.esCollage() && !Editor.esFranja(o)
                     && o.source != null && !o.source.isRecycled()) {
                 capas.add(0, o);
             }
@@ -1047,7 +1048,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         Collage c = AutoCollage.sorprender(l.collage, semilla, libres);
         editor.aplicarPlantilla(l, c, "Sorpréndeme");
         asegurar(l.collage);
-        aviso("🎲 " + c.plantilla.nombre, "DESHACER", this::deshacer);
+        aviso(c.plantilla.nombre, "DESHACER", this::deshacer);
     }
 
     @Override

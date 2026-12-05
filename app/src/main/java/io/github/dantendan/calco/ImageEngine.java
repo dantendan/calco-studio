@@ -11,9 +11,12 @@ import android.os.Handler;
 import android.os.Looper;
 
 import java.util.Arrays;
+import java.util.List;
+import java.util.function.Supplier;
 import java.util.IdentityHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -78,15 +81,24 @@ public final class ImageEngine {
             this.escala = escala;
         }
 
+        Clave aEscala(float nuevaEscala) {
+            return new Clave(data, manual, removeBg, lineArt, tolerance, feather, threshold,
+                    contorno, contornoColor, sombra, sombraDist, nuevaEscala);
+        }
+
         boolean conEfectos() {
             return contorno > 0 || sombra > 0;
         }
 
         /** Margen en px que añaden el contorno y la sombra alrededor del dibujo. */
         public int margen() {
+            return margen(escala);
+        }
+
+        int margen(float escalaDibujo) {
             if (!conEfectos()) return 0;
-            float r = contorno * escala;
-            float s = sombra > 0 ? (sombraDist * escala + desenfoque(this) * 2f) : 0f;
+            float r = contorno * escalaDibujo;
+            float s = sombra > 0 ? (sombraDist * escalaDibujo + desenfoque(this, escalaDibujo) * 2f) : 0f;
             return (int) Math.ceil(r + s) + 2;
         }
 
@@ -118,6 +130,10 @@ public final class ImageEngine {
     }
 
     public static Clave clave(Layer l) {
+        return clave(l, l.escala);
+    }
+
+    static Clave clave(Layer l, float escala) {
         return new Clave(l.data, l.manual, l.removeBg, l.lineArt, l.tolerance, l.feather, l.threshold,
                 l.contorno, l.contornoColor, l.sombra, l.sombraDist, l.escala);
     }
@@ -163,7 +179,7 @@ public final class ImageEngine {
         else pendientes.put(b, n - 1);
     }
 
-    private boolean cerrado() {
+    boolean cerrado() {
         return exec.isShutdown();
     }
 
@@ -190,7 +206,7 @@ public final class ImageEngine {
                 Bitmap out = null;
                 boolean sinMemoria = false;
                 try {
-                    if (!stale.getAsBoolean() && !fuente.isRecycled()) out = compose(k, stale);
+                    if (!cerrado() && !stale.getAsBoolean() && !fuente.isRecycled()) out = compose(k, stale);
                 } catch (OutOfMemoryError e) {
                     sinMemoria = true;
                     out = null;
@@ -199,7 +215,7 @@ public final class ImageEngine {
                 }
                 publicar(k, stale, layer, out, sinMemoria, fuente);
             });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             desapuntar(fuente);
             terminar();
         }
@@ -225,6 +241,45 @@ public final class ImageEngine {
         });
     }
 
+    /** Devuelve true al encolar. Cada composición aceptada entrega un resultado o null. */
+    <T> boolean componer(List<Bitmap> fuentes, Supplier<T> trabajo, Hecho<T> hecho) {
+        if (cerrado()) return false;
+        for (Bitmap fuente : fuentes) apuntar(fuente);
+        try {
+            exec.execute(() -> {
+                T resultado = null;
+                boolean sinMemoria = false;
+                try {
+                    if (!cerrado()) resultado = trabajo.get();
+                } catch (OutOfMemoryError e) {
+                    sinMemoria = true;
+                } catch (RuntimeException e) {
+                    android.util.Log.e("Calco", "No se pudo componer el dibujo", e);
+                }
+                final T entrega = resultado;
+                final boolean memoria = sinMemoria;
+                main.post(() -> {
+                    soltarFuentes(fuentes);
+                    Listener l = listener;
+                    if (memoria && l != null) l.onSinMemoria();
+                    hecho.listo(entrega);
+                });
+            });
+            return true;
+        } catch (RejectedExecutionException e) {
+            soltarFuentes(fuentes);
+            return false;
+        }
+    }
+
+    private void soltarFuentes(List<Bitmap> fuentes) {
+        Listener l = listener;
+        for (Bitmap fuente : fuentes) {
+            desapuntar(fuente);
+            if (l != null && !enUso(fuente)) l.onFuenteLibre(fuente);
+        }
+    }
+
     /**
      * Varita: calcula en segundo plano una máscara de retoques nueva con la
      * zona de color parecido al punto tocado. Devuelve null si no cambia nada.
@@ -243,7 +298,7 @@ public final class ImageEngine {
                 boolean memoria = false;
                 try {
                     int idx = my * img.mw + mx;
-                    if (base == null || base[idx] != Layer.BORRADO) {
+                    if (!cerrado() && (base == null || base[idx] != Layer.BORRADO)) {
                         next = base == null ? new byte[img.mw * img.mh] : base.clone();
                         floodManual(img, next, mx, my, tol);
                     }
@@ -262,7 +317,7 @@ public final class ImageEngine {
                     hecho.listo(result);
                 });
             });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             terminar();
         }
     }
@@ -294,7 +349,8 @@ public final class ImageEngine {
 
     public void shutdown() {
         listener = null;
-        exec.shutdownNow();
+        // Las peticiones en cola deben soltar sus fuentes y entregar el resultado.
+        exec.shutdown();
     }
 
     private void empezar() {
@@ -691,7 +747,7 @@ public final class ImageEngine {
                 byte[] next = null;
                 boolean memoria = false;
                 try {
-                    next = aplicarTrazo(img, base, pts, radio, modo);
+                    if (!cerrado()) next = aplicarTrazo(img, base, pts, radio, modo);
                 } catch (OutOfMemoryError e) {
                     memoria = true;
                 } catch (RuntimeException e) {
@@ -706,7 +762,7 @@ public final class ImageEngine {
                     hecho.listo(result);
                 });
             });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
+        } catch (RejectedExecutionException e) {
             terminar();
         }
     }
@@ -774,7 +830,11 @@ public final class ImageEngine {
     // ------------------------------------------------------------------
 
     static float desenfoque(Clave k) {
-        return Math.max(2f, (k.sombraDist * 0.35f + 2f) * k.escala);
+        return desenfoque(k, k.escala);
+    }
+
+    static float desenfoque(Clave k, float escala) {
+        return Math.max(2f, (k.sombraDist * 0.35f + 2f) * escala);
     }
 
     private static Bitmap efectos(Bitmap src, Clave k, BooleanSupplier stale) {

@@ -1,26 +1,245 @@
 package io.github.dantendan.calco.ui;
 
-/** Emojis habituales para capas y stickers (se dibujan con la fuente de emoji del sistema). */
-public final class Emojis {
+import io.github.dantendan.calco.R;
 
+/** Catálogo de Noto Emoji. El código Unicode también se utiliza en los paquetes de WhatsApp. */
+public final class Emojis {
     private Emojis() {
     }
 
-    /** Sugerencias para los stickers de WhatsApp. */
     public static final String[] SUGERIDOS = {"😀", "😂", "😍", "🤩", "😉", "👍", "🔥", "❤️", "🎉", "😎"};
 
-    public static final String[] TODOS = {
-            // Caras
-            "😀", "😃", "😄", "😁", "😆", "😅", "😂", "🤣", "😊", "😇",
-            "🙂", "😉", "😍", "🥰", "😘", "😋", "😜", "🤪", "😎", "🤩",
-            "🥳", "😏", "😒", "🙄", "😬", "😴", "🤔", "🤫", "😱", "😭",
-            "😢", "😡", "🤯", "🥺", "😳", "🤗", "😈", "👻", "💀", "🤖",
-            // Gestos
-            "👍", "👎", "👏", "🙌", "🙏", "👌", "✌️", "🤞", "💪", "👋",
-            // Corazones
-            "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "💔", "💕", "💖",
-            // Objetos y fiesta
-            "🔥", "✨", "⭐", "🌈", "☀️", "🎉", "🎂", "🎁", "🎈", "🏆",
-            "💯", "💡", "📌", "✏️", "🎨", "📷", "🎮", "🍕", "☕", "🐱"
+    static final class Entrada {
+        final String codigo;
+        final int dibujo;
+        final String nombre;
+
+        Entrada(String codigo, int dibujo, String nombre) {
+            this.codigo = codigo;
+            this.dibujo = dibujo;
+            this.nombre = nombre;
+        }
+    }
+
+    static final class Categoria {
+        final String nombre;
+        final int icono;
+        final Entrada[] entradas;
+
+        Categoria(String nombre, int icono, Entrada... entradas) {
+            this.nombre = nombre;
+            this.icono = icono;
+            this.entradas = entradas;
+        }
+    }
+
+    static Entrada buscar(String codigo) {
+        for (Categoria categoria : CATEGORIAS) {
+            for (Entrada entrada : categoria.entradas) {
+                if (entrada.codigo.equals(codigo)) return entrada;
+            }
+        }
+        return null;
+    }
+
+    static final Categoria[] CATEGORIAS = {
+        new Categoria("Caras", R.drawable.ic_emoji,
+            new Entrada("😀", R.drawable.emoji_u1f600, "Cara sonriente"),
+            new Entrada("😃", R.drawable.emoji_u1f603, "Sonrisa de ojos abiertos"),
+            new Entrada("😄", R.drawable.emoji_u1f604, "Sonrisa de ojos cerrados"),
+            new Entrada("😁", R.drawable.emoji_u1f601, "Sonrisa radiante"),
+            new Entrada("😆", R.drawable.emoji_u1f606, "Risa con ojos apretados"),
+            new Entrada("😅", R.drawable.emoji_u1f605, "Risa con sudor"),
+            new Entrada("😂", R.drawable.emoji_u1f602, "Risa con lágrimas"),
+            new Entrada("🤣", R.drawable.emoji_u1f923, "Rodando de risa"),
+            new Entrada("😊", R.drawable.emoji_u1f60a, "Sonrisa tímida"),
+            new Entrada("😇", R.drawable.emoji_u1f607, "Cara con aureola"),
+            new Entrada("🙂", R.drawable.emoji_u1f642, "Sonrisa leve"),
+            new Entrada("🙃", R.drawable.emoji_u1f643, "Cara del revés"),
+            new Entrada("😉", R.drawable.emoji_u1f609, "Guiño"),
+            new Entrada("😍", R.drawable.emoji_u1f60d, "Ojos de corazón"),
+            new Entrada("🥰", R.drawable.emoji_u1f970, "Cara rodeada de corazones"),
+            new Entrada("😘", R.drawable.emoji_u1f618, "Beso con corazón"),
+            new Entrada("😗", R.drawable.emoji_u1f617, "Cara que besa"),
+            new Entrada("😋", R.drawable.emoji_u1f60b, "Relamiéndose"),
+            new Entrada("😛", R.drawable.emoji_u1f61b, "Sacando la lengua"),
+            new Entrada("😜", R.drawable.emoji_u1f61c, "Guiño con lengua"),
+            new Entrada("🤪", R.drawable.emoji_u1f92a, "Cara alocada"),
+            new Entrada("😝", R.drawable.emoji_u1f61d, "Lengua y ojos cerrados"),
+            new Entrada("😎", R.drawable.emoji_u1f60e, "Gafas de sol"),
+            new Entrada("🤓", R.drawable.emoji_u1f913, "Gafas redondas"),
+            new Entrada("🤩", R.drawable.emoji_u1f929, "Ojos de estrella"),
+            new Entrada("🥳", R.drawable.emoji_u1f973, "Cara de fiesta"),
+            new Entrada("😏", R.drawable.emoji_u1f60f, "Sonrisa ladeada"),
+            new Entrada("😒", R.drawable.emoji_u1f612, "Cara de fastidio"),
+            new Entrada("🙄", R.drawable.emoji_u1f644, "Ojos en blanco"),
+            new Entrada("😬", R.drawable.emoji_u1f62c, "Mueca"),
+            new Entrada("😴", R.drawable.emoji_u1f634, "Cara dormida"),
+            new Entrada("🤔", R.drawable.emoji_u1f914, "Cara pensativa"),
+            new Entrada("🤫", R.drawable.emoji_u1f92b, "Pidiendo silencio"),
+            new Entrada("😱", R.drawable.emoji_u1f631, "Grito"),
+            new Entrada("😭", R.drawable.emoji_u1f62d, "Llanto intenso"),
+            new Entrada("😢", R.drawable.emoji_u1f622, "Lágrima"),
+            new Entrada("😡", R.drawable.emoji_u1f621, "Cara enfadada"),
+            new Entrada("🤯", R.drawable.emoji_u1f92f, "Cabeza que explota"),
+            new Entrada("🥺", R.drawable.emoji_u1f97a, "Ojitos suplicantes"),
+            new Entrada("😳", R.drawable.emoji_u1f633, "Cara sonrojada"),
+            new Entrada("🤗", R.drawable.emoji_u1f917, "Abrazo"),
+            new Entrada("😈", R.drawable.emoji_u1f608, "Cara con cuernos"),
+            new Entrada("👻", R.drawable.emoji_u1f47b, "Fantasma"),
+            new Entrada("💀", R.drawable.emoji_u1f480, "Calavera"),
+            new Entrada("🤖", R.drawable.emoji_u1f916, "Robot"),
+            new Entrada("🤠", R.drawable.emoji_u1f920, "Cara con sombrero vaquero"),
+            new Entrada("🥱", R.drawable.emoji_u1f971, "Bostezo"),
+            new Entrada("😮", R.drawable.emoji_u1f62e, "Cara sorprendida")),
+        new Categoria("Gestos y personas", R.drawable.ic_gestos,
+            new Entrada("👍", R.drawable.emoji_u1f44d, "Pulgar arriba"),
+            new Entrada("👎", R.drawable.emoji_u1f44e, "Pulgar abajo"),
+            new Entrada("👏", R.drawable.emoji_u1f44f, "Aplauso"),
+            new Entrada("🙌", R.drawable.emoji_u1f64c, "Manos alzadas"),
+            new Entrada("🙏", R.drawable.emoji_u1f64f, "Manos juntas"),
+            new Entrada("👌", R.drawable.emoji_u1f44c, "Gesto de aprobación"),
+            new Entrada("✌️", R.drawable.emoji_u270c, "Señal de victoria"),
+            new Entrada("🤞", R.drawable.emoji_u1f91e, "Dedos cruzados"),
+            new Entrada("💪", R.drawable.emoji_u1f4aa, "Bíceps"),
+            new Entrada("👋", R.drawable.emoji_u1f44b, "Mano saludando"),
+            new Entrada("🤝", R.drawable.emoji_u1f91d, "Apretón de manos"),
+            new Entrada("🤟", R.drawable.emoji_u1f91f, "Gesto de cariño"),
+            new Entrada("🤘", R.drawable.emoji_u1f918, "Cuernos con la mano"),
+            new Entrada("👊", R.drawable.emoji_u1f44a, "Puño de frente"),
+            new Entrada("✊", R.drawable.emoji_u270a, "Puño alzado"),
+            new Entrada("🤙", R.drawable.emoji_u1f919, "Gesto de llamar"),
+            new Entrada("✋", R.drawable.emoji_u270b, "Mano levantada"),
+            new Entrada("🫶", R.drawable.emoji_u1faf6, "Manos formando un corazón"),
+            new Entrada("👀", R.drawable.emoji_u1f440, "Ojos"),
+            new Entrada("👄", R.drawable.emoji_u1f444, "Labios"),
+            new Entrada("👶", R.drawable.emoji_u1f476, "Bebé"),
+            new Entrada("👩", R.drawable.emoji_u1f469, "Mujer"),
+            new Entrada("👨", R.drawable.emoji_u1f468, "Hombre"),
+            new Entrada("🧑", R.drawable.emoji_u1f9d1, "Persona"),
+            new Entrada("💃", R.drawable.emoji_u1f483, "Bailarina")),
+        new Categoria("Corazones y símbolos", R.drawable.ic_corazon,
+            new Entrada("❤️", R.drawable.emoji_u2764, "Corazón rojo"),
+            new Entrada("🧡", R.drawable.emoji_u1f9e1, "Corazón naranja"),
+            new Entrada("💛", R.drawable.emoji_u1f49b, "Corazón amarillo"),
+            new Entrada("💚", R.drawable.emoji_u1f49a, "Corazón verde"),
+            new Entrada("💙", R.drawable.emoji_u1f499, "Corazón azul"),
+            new Entrada("💜", R.drawable.emoji_u1f49c, "Corazón morado"),
+            new Entrada("🖤", R.drawable.emoji_u1f5a4, "Corazón negro"),
+            new Entrada("🤍", R.drawable.emoji_u1f90d, "Corazón blanco"),
+            new Entrada("🤎", R.drawable.emoji_u1f90e, "Corazón marrón"),
+            new Entrada("💔", R.drawable.emoji_u1f494, "Corazón roto"),
+            new Entrada("💕", R.drawable.emoji_u1f495, "Dos corazones"),
+            new Entrada("💖", R.drawable.emoji_u1f496, "Corazón brillante"),
+            new Entrada("💗", R.drawable.emoji_u1f497, "Corazón creciente"),
+            new Entrada("💓", R.drawable.emoji_u1f493, "Corazón latiendo"),
+            new Entrada("💘", R.drawable.emoji_u1f498, "Corazón con flecha"),
+            new Entrada("💝", R.drawable.emoji_u1f49d, "Corazón con cinta"),
+            new Entrada("💯", R.drawable.emoji_u1f4af, "Cien puntos"),
+            new Entrada("✨", R.drawable.emoji_u2728, "Destellos"),
+            new Entrada("⭐", R.drawable.emoji_u2b50, "Estrella"),
+            new Entrada("🌟", R.drawable.emoji_u1f31f, "Estrella brillante"),
+            new Entrada("💫", R.drawable.emoji_u1f4ab, "Estela de estrella"),
+            new Entrada("❗", R.drawable.emoji_u2757, "Exclamación roja"),
+            new Entrada("❓", R.drawable.emoji_u2753, "Interrogación roja"),
+            new Entrada("✅", R.drawable.emoji_u2705, "Marca de verificación"),
+            new Entrada("♻️", R.drawable.emoji_u267b, "Reciclaje")),
+        new Categoria("Animales y naturaleza", R.drawable.ic_naturaleza,
+            new Entrada("🐱", R.drawable.emoji_u1f431, "Cara de gato"),
+            new Entrada("🐶", R.drawable.emoji_u1f436, "Cara de perro"),
+            new Entrada("🐭", R.drawable.emoji_u1f42d, "Cara de ratón"),
+            new Entrada("🐰", R.drawable.emoji_u1f430, "Cara de conejo"),
+            new Entrada("🦊", R.drawable.emoji_u1f98a, "Cara de zorro"),
+            new Entrada("🐻", R.drawable.emoji_u1f43b, "Cara de oso"),
+            new Entrada("🐼", R.drawable.emoji_u1f43c, "Cara de panda"),
+            new Entrada("🐨", R.drawable.emoji_u1f428, "Cara de koala"),
+            new Entrada("🐯", R.drawable.emoji_u1f42f, "Cara de tigre"),
+            new Entrada("🦁", R.drawable.emoji_u1f981, "Cara de león"),
+            new Entrada("🐸", R.drawable.emoji_u1f438, "Cara de rana"),
+            new Entrada("🐵", R.drawable.emoji_u1f435, "Cara de mono"),
+            new Entrada("🐧", R.drawable.emoji_u1f427, "Pingüino"),
+            new Entrada("🦉", R.drawable.emoji_u1f989, "Búho"),
+            new Entrada("🦋", R.drawable.emoji_u1f98b, "Mariposa"),
+            new Entrada("🐝", R.drawable.emoji_u1f41d, "Abeja"),
+            new Entrada("🐢", R.drawable.emoji_u1f422, "Tortuga"),
+            new Entrada("🐙", R.drawable.emoji_u1f419, "Pulpo"),
+            new Entrada("🐬", R.drawable.emoji_u1f42c, "Delfín"),
+            new Entrada("🦄", R.drawable.emoji_u1f984, "Unicornio"),
+            new Entrada("🌻", R.drawable.emoji_u1f33b, "Girasol"),
+            new Entrada("🌹", R.drawable.emoji_u1f339, "Rosa"),
+            new Entrada("🌵", R.drawable.emoji_u1f335, "Cactus"),
+            new Entrada("🍀", R.drawable.emoji_u1f340, "Trébol de cuatro hojas"),
+            new Entrada("🌈", R.drawable.emoji_u1f308, "Arcoíris"),
+            new Entrada("☀️", R.drawable.emoji_u2600, "Sol"),
+            new Entrada("🌙", R.drawable.emoji_u1f319, "Luna creciente"),
+            new Entrada("☁️", R.drawable.emoji_u2601, "Nube"),
+            new Entrada("❄️", R.drawable.emoji_u2744, "Copo de nieve"),
+            new Entrada("🌊", R.drawable.emoji_u1f30a, "Ola")),
+        new Categoria("Comida", R.drawable.ic_comida,
+            new Entrada("🍕", R.drawable.emoji_u1f355, "Pizza"),
+            new Entrada("☕", R.drawable.emoji_u2615, "Taza de café"),
+            new Entrada("🍔", R.drawable.emoji_u1f354, "Hamburguesa"),
+            new Entrada("🍟", R.drawable.emoji_u1f35f, "Patatas fritas"),
+            new Entrada("🌮", R.drawable.emoji_u1f32e, "Taco"),
+            new Entrada("🍿", R.drawable.emoji_u1f37f, "Palomitas"),
+            new Entrada("🍣", R.drawable.emoji_u1f363, "Sushi"),
+            new Entrada("🍜", R.drawable.emoji_u1f35c, "Cuenco de fideos"),
+            new Entrada("🍞", R.drawable.emoji_u1f35e, "Pan"),
+            new Entrada("🥐", R.drawable.emoji_u1f950, "Cruasán"),
+            new Entrada("🧀", R.drawable.emoji_u1f9c0, "Queso"),
+            new Entrada("🍎", R.drawable.emoji_u1f34e, "Manzana roja"),
+            new Entrada("🍌", R.drawable.emoji_u1f34c, "Plátano"),
+            new Entrada("🍉", R.drawable.emoji_u1f349, "Sandía"),
+            new Entrada("🍓", R.drawable.emoji_u1f353, "Fresa"),
+            new Entrada("🍇", R.drawable.emoji_u1f347, "Uvas"),
+            new Entrada("🍒", R.drawable.emoji_u1f352, "Cerezas"),
+            new Entrada("🥑", R.drawable.emoji_u1f951, "Aguacate"),
+            new Entrada("🍦", R.drawable.emoji_u1f366, "Helado"),
+            new Entrada("🍩", R.drawable.emoji_u1f369, "Dónut"),
+            new Entrada("🍪", R.drawable.emoji_u1f36a, "Galleta"),
+            new Entrada("🎂", R.drawable.emoji_u1f382, "Tarta de cumpleaños"),
+            new Entrada("🍫", R.drawable.emoji_u1f36b, "Chocolate")),
+        new Categoria("Fiesta y objetos", R.drawable.ic_chispa,
+            new Entrada("🔥", R.drawable.emoji_u1f525, "Fuego"),
+            new Entrada("🎉", R.drawable.emoji_u1f389, "Cañón de confeti"),
+            new Entrada("🎊", R.drawable.emoji_u1f38a, "Bola de confeti"),
+            new Entrada("🎁", R.drawable.emoji_u1f381, "Regalo"),
+            new Entrada("🎈", R.drawable.emoji_u1f388, "Globo"),
+            new Entrada("🎀", R.drawable.emoji_u1f380, "Lazo"),
+            new Entrada("🎆", R.drawable.emoji_u1f386, "Fuegos artificiales"),
+            new Entrada("🪩", R.drawable.emoji_u1faa9, "Bola de discoteca"),
+            new Entrada("🎃", R.drawable.emoji_u1f383, "Calabaza de Halloween"),
+            new Entrada("🔔", R.drawable.emoji_u1f514, "Campana"),
+            new Entrada("💡", R.drawable.emoji_u1f4a1, "Bombilla"),
+            new Entrada("📌", R.drawable.emoji_u1f4cc, "Chincheta"),
+            new Entrada("✏️", R.drawable.emoji_u270f, "Lápiz"),
+            new Entrada("🎨", R.drawable.emoji_u1f3a8, "Paleta"),
+            new Entrada("📷", R.drawable.emoji_u1f4f7, "Cámara"),
+            new Entrada("🎧", R.drawable.emoji_u1f3a7, "Auriculares"),
+            new Entrada("📚", R.drawable.emoji_u1f4da, "Libros"),
+            new Entrada("🔑", R.drawable.emoji_u1f511, "Llave"),
+            new Entrada("💎", R.drawable.emoji_u1f48e, "Gema"),
+            new Entrada("🕯️", R.drawable.emoji_u1f56f, "Vela"),
+            new Entrada("💌", R.drawable.emoji_u1f48c, "Carta de amor")),
+        new Categoria("Actividades", R.drawable.ic_actividades,
+            new Entrada("🏆", R.drawable.emoji_u1f3c6, "Trofeo"),
+            new Entrada("🏅", R.drawable.emoji_u1f3c5, "Medalla"),
+            new Entrada("⚽", R.drawable.emoji_u26bd, "Balón de fútbol"),
+            new Entrada("🏀", R.drawable.emoji_u1f3c0, "Balón de baloncesto"),
+            new Entrada("🎾", R.drawable.emoji_u1f3be, "Pelota de tenis"),
+            new Entrada("🏐", R.drawable.emoji_u1f3d0, "Balón de voleibol"),
+            new Entrada("🎯", R.drawable.emoji_u1f3af, "Diana"),
+            new Entrada("🎳", R.drawable.emoji_u1f3b3, "Bolos"),
+            new Entrada("🎮", R.drawable.emoji_u1f3ae, "Mando de videojuegos"),
+            new Entrada("🎲", R.drawable.emoji_u1f3b2, "Dado"),
+            new Entrada("🧩", R.drawable.emoji_u1f9e9, "Pieza de puzle"),
+            new Entrada("♟️", R.drawable.emoji_u265f, "Peón de ajedrez"),
+            new Entrada("🎸", R.drawable.emoji_u1f3b8, "Guitarra"),
+            new Entrada("🎤", R.drawable.emoji_u1f3a4, "Micrófono"),
+            new Entrada("🎵", R.drawable.emoji_u1f3b5, "Nota musical"),
+            new Entrada("🎬", R.drawable.emoji_u1f3ac, "Claqueta"),
+            new Entrada("🚀", R.drawable.emoji_u1f680, "Cohete"),
+            new Entrada("🛹", R.drawable.emoji_u1f6f9, "Monopatín"),
+            new Entrada("🚲", R.drawable.emoji_u1f6b2, "Bicicleta")),
     };
 }

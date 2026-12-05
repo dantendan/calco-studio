@@ -10,6 +10,7 @@ import android.os.Looper;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Modelo de trabajo: el documento, sus operaciones, el historial de
@@ -64,6 +65,9 @@ public final class Editor implements ImageEngine.Listener {
     public void cerrar() {
         ui.removeCallbacksAndMessages(null);
         motor.shutdown();
+        for (Layer l : doc.layers) {
+            if (l.esEmoji()) l.soltarVistaEmoji();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -150,6 +154,9 @@ public final class Editor implements ImageEngine.Listener {
             e.aplicar(l);
             doc.layers.add(l);
         }
+        for (Layer l : previas) {
+            if (l.esEmoji() && !doc.layers.contains(l)) l.soltarVistaEmoji();
+        }
         doc.width = s.ancho;
         doc.height = s.alto;
         doc.bgColor = s.fondo;
@@ -182,7 +189,8 @@ public final class Editor implements ImageEngine.Listener {
         doc.active = idx;
 
         for (Layer l : doc.layers) {
-            if (l.display == null || !ImageEngine.clave(l).equals(l.displayKey)) motor.procesar(l);
+            if (l.esEmoji()) ajustarEmoji(l);
+            else if (l.display == null || !ImageEngine.clave(l).equals(l.displayKey)) motor.procesar(l);
         }
         aplicarColor();
         if (lienzo != null) {
@@ -247,6 +255,7 @@ public final class Editor implements ImageEngine.Listener {
         if (l == null) return;
         motor.cancelar(l);
         doc.layers.remove(l);
+        if (l.esEmoji()) l.soltarVistaEmoji();
         doc.active = -1;
         refrescar();
         confirmar("Borrar capa");
@@ -263,6 +272,7 @@ public final class Editor implements ImageEngine.Listener {
         doc.layers.add(at, c);
         doc.active = at;
         refrescar();
+        if (c.esEmoji()) ajustarEmoji(c);
         confirmar("Duplicar capa");
         return true;
     }
@@ -283,6 +293,7 @@ public final class Editor implements ImageEngine.Listener {
         if (index < 0 || index >= doc.layers.size()) return;
         Layer l = doc.layers.get(index);
         l.visible = !l.visible;
+        if (l.esEmoji()) ajustarEmoji(l);
         refrescar();
         confirmar(l.visible ? "Mostrar capa" : "Ocultar capa");
     }
@@ -299,13 +310,14 @@ public final class Editor implements ImageEngine.Listener {
         Layer l = doc.activeLayer();
         if (l == null) return;
         encajarCapa(l);
+        if (l.esEmoji()) ajustarEmoji(l);
         refrescar();
         confirmar("Centrar capa");
     }
 
     public void girarSeleccionada() {
         Layer l = doc.activeLayer();
-        if (l != null && (l.esTexto() || l.esCollage())) {
+        if (l != null && (l.esTexto() || l.esCollage() || l.esEmoji())) {
             float[] c = centroCapa(l);
             l.matrix.postRotate(90, c[0], c[1]);
             refrescar();
@@ -366,25 +378,52 @@ public final class Editor implements ImageEngine.Listener {
      * Colapsa las capas visibles en una sola (se puede deshacer). Las ocultas
      * se quedan como estaban; la colapsada ocupa el sitio de la visible más alta.
      */
-    public boolean fusionar() {
-        if (lienzo == null || !doc.hasContent() || visibles() < 2) return false;
-        Bitmap composite = lienzo.renderComposite(false, false, true);
-        if (composite == null) return false;
+    public void fusionar(Consumer<Boolean> alTerminar) {
+        if (lienzo == null || !doc.hasContent() || visibles() < 2) return;
+        Historial.Instantanea antes = new Historial.Instantanea(doc, "");
+        Composicion composicion = lienzo.capturar(false, false, true);
+        boolean enCola = motor.componer(composicion.fuentes, () -> {
+            Bitmap bitmap = composicion.renderizar(Integer.MAX_VALUE);
+            if (bitmap == null) return null;
+            try {
+                return ImageEngine.createData(bitmap);
+            } catch (OutOfMemoryError | RuntimeException e) {
+                bitmap.recycle();
+                throw e;
+            }
+        }, datos -> {
+            if (datos == null) {
+                alTerminar.accept(false);
+                return;
+            }
+            if (motor.cerrado() || !antes.igual(new Historial.Instantanea(doc, ""))) {
+                datos.source().recycle();
+                alTerminar.accept(false);
+                return;
+            }
+            aplicarFusion(datos);
+            alTerminar.accept(true);
+        });
+        if (!enCola) alTerminar.accept(false);
+    }
+
+    private void aplicarFusion(ImageEngine.ImageData datos) {
         cancelarReproceso();
         Layer flat = new Layer();
         flat.name = "Colapsada";
         flat.flat = true;
         flat.removeBg = false;
         flat.lineArt = false;
-        flat.source = composite;
-        flat.data = ImageEngine.createData(composite);
-        flat.display = composite;
+        flat.source = datos.source();
+        flat.data = datos;
+        flat.display = flat.source;
         flat.displayKey = ImageEngine.clave(flat);
         List<Layer> quedan = new ArrayList<>();
         int sitio = 0;
         for (Layer l : doc.layers) {
             if (l.visible) {
                 motor.cancelar(l);
+                if (l.esEmoji()) l.soltarVistaEmoji();
                 sitio = quedan.size();
             } else {
                 quedan.add(l);
@@ -396,14 +435,39 @@ public final class Editor implements ImageEngine.Listener {
         doc.active = sitio;
         refrescar();
         confirmar("Colapsar capas");
-        return true;
+    }
+
+    /** Compone una captura del estado para exportar, sin depender del zoom ni de las cachés. */
+    public boolean exportar(int formato, boolean contorno, int limite, Consumer<Bitmap> listo) {
+        if (motor.cerrado()) return false;
+        boolean sticker = formato == Exportador.STICKER;
+        Composicion composicion = lienzo.capturar(!sticker && formato != Exportador.PNG_TRANSPARENTE,
+                true, !sticker);
+        return motor.componer(composicion.fuentes, () -> {
+            if (!sticker) return composicion.renderizar(limite);
+            Bitmap recorte = composicion.paraSticker();
+            if (recorte == null) return null;
+            try {
+                return StickerManager.vistaPrevia(recorte, contorno);
+            } finally {
+                recorte.recycle();
+            }
+        }, listo::accept);
+    }
+
+    public void componerSticker(Consumer<Bitmap> listo) {
+        Composicion composicion = lienzo.capturar(false, true, false);
+        if (!motor.componer(composicion.fuentes, composicion::paraSticker, listo::accept)) listo.accept(null);
     }
 
     /** Quita todas las capas (se puede deshacer). */
     public void vaciar() {
         if (doc.layers.isEmpty()) return;
         cancelarReproceso();
-        for (Layer l : doc.layers) motor.cancelar(l);
+        for (Layer l : doc.layers) {
+            motor.cancelar(l);
+            if (l.esEmoji()) l.soltarVistaEmoji();
+        }
         doc.layers.clear();
         doc.active = -1;
         refrescar();
@@ -480,7 +544,7 @@ public final class Editor implements ImageEngine.Listener {
     /** Elige un nivel de quitar el fondo (un paso de deshacer). */
     public void setNivelFondo(int nivel) {
         Layer l = doc.activeLayer();
-        if (l == null || l.esTexto() || nivel < 0 || nivel >= NIVELES.length) return;
+        if (l == null || l.esTexto() || l.esEmoji() || nivel < 0 || nivel >= NIVELES.length) return;
         if (nivelFondo(l) == nivel) return;
         if (nivel == 0) {
             l.removeBg = false;
@@ -496,7 +560,7 @@ public final class Editor implements ImageEngine.Listener {
     /** True si alguna capa de imagen visible conserva todo su fondo. */
     public boolean hayFondoSinQuitar() {
         for (Layer l : doc.layers) {
-            if (l.visible && !l.esTexto() && !l.esCollage() && !l.flat && !l.removeBg && l.manual == null) return true;
+            if (l.visible && !l.esTexto() && !l.esCollage() && !l.esEmoji() && !l.flat && !l.removeBg && l.manual == null) return true;
         }
         return false;
     }
@@ -505,7 +569,7 @@ public final class Editor implements ImageEngine.Listener {
     public void quitarFondoVisibles() {
         boolean alguna = false;
         for (Layer l : doc.layers) {
-            if (!l.visible || l.esTexto() || l.esCollage() || l.flat || l.removeBg || l.manual != null) continue;
+            if (!l.visible || l.esTexto() || l.esCollage() || l.esEmoji() || l.flat || l.removeBg || l.manual != null) continue;
             l.removeBg = true;
             l.tolerance = NIVEL_TOLERANCIA[2];
             l.feather = NIVEL_SUAVIZADO[2];
@@ -697,6 +761,7 @@ public final class Editor implements ImageEngine.Listener {
         boolean cambio = false;
         List<Bitmap> fuera = new ArrayList<>();
         for (Layer l : doc.layers) {
+            if (l.esEmoji()) ajustarEmoji(l);
             if (!l.esTexto() || !l.visible || l.source == null) continue;
             float ideal = escalaIdeal(l, l.texto);
             float q = ideal / l.escala;
@@ -717,6 +782,53 @@ public final class Editor implements ImageEngine.Listener {
         }
         liberar(fuera);
         if (cambio) refrescar();
+    }
+
+    /** Añade un emoji centrado como su propia capa. */
+    public boolean anadirEmoji(int recurso, String nombre) {
+        if (lleno() || doc.layers.isEmpty() || ctx() == null) return false;
+        int lado = Math.max(32, Math.round(Math.min(doc.width, doc.altoContenido()) * 0.24f));
+        Layer l = new Layer(new EmojiCapa(ctx().getResources(), recurso, lado));
+        l.name = nombre;
+        l.matrix.setTranslate((doc.width - lado) / 2f, doc.margenSup + (doc.altoContenido() - lado) / 2f);
+        doc.layers.add(l);
+        doc.active = doc.layers.size() - 1;
+        refrescar();
+        confirmar("Añadir emoji");
+        return true;
+    }
+
+    private void ajustarEmoji(Layer l) {
+        ImageEngine.Clave unidad = ImageEngine.clave(l);
+        if (!l.visible) {
+            l.soltarVistaEmoji();
+            return;
+        }
+        if (!unidad.conEfectos()) {
+            l.emojiPeticion = null;
+            l.ponerEfectoEmoji(null);
+            return;
+        }
+        float escala = escalaMatriz(l) * (lienzo == null ? 1f : lienzo.escalaVista());
+        ImageEngine.Clave peticion = l.emoji.efectos(l, escala);
+        ImageEngine.Clave anterior = l.emojiPeticion;
+        if (anterior != null && l.emoji.efectos(l, anterior.escala).equals(anterior)
+                && peticion.escala > anterior.escala * 0.8f && peticion.escala < anterior.escala * 1.25f) return;
+        l.emojiPeticion = peticion;
+        boolean enCola = motor.componer(java.util.Collections.emptyList(),
+                () -> l.emojiPeticion == peticion ? l.emoji.rasterizar(peticion) : null, dibujo -> {
+            if (dibujo == null) {
+                if (l.emojiPeticion == peticion) l.emojiPeticion = null;
+                return;
+            }
+            if (motor.cerrado() || l.emojiPeticion != peticion || !doc.layers.contains(l)) {
+                dibujo.bitmap.recycle();
+                return;
+            }
+            l.ponerEfectoEmoji(dibujo);
+            if (lienzo != null) lienzo.invalidate();
+        });
+        if (!enCola) l.emojiPeticion = null;
     }
 
     // ------------------------------------------------------------------
@@ -1232,7 +1344,12 @@ public final class Editor implements ImageEngine.Listener {
         cancelarReproceso();
         reproceso = () -> {
             reproceso = null;
-            motor.procesar(l);
+            if (l.esEmoji()) {
+                ajustarEmoji(l);
+                if (lienzo != null) lienzo.invalidate();
+            } else {
+                motor.procesar(l);
+            }
         };
         ui.postDelayed(reproceso, ms);
     }

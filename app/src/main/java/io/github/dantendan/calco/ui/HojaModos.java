@@ -17,10 +17,10 @@ public final class HojaModos extends Hoja {
             for (int col = 0; col < 2; col++) {
                 int i = fila * 2 + col;
                 boolean marcada = a.modo() == Inicio.MODO_DE[i];
-                LinearLayout t = Inicio.tarjeta(c, Inicio.MODOS[i][0], Inicio.MODOS[i][1], Inicio.MODOS[i][2],
+                LinearLayout t = Inicio.tarjeta(c, Inicio.ICONOS[i], Inicio.MODOS[i][0], Inicio.MODOS[i][1],
                         marcada, () -> a.elegirModo(Inicio.MODO_DE[i]));
                 t.setSelected(marcada);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(108), 1f);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(118), 1f);
                 if (col == 0) lp.rightMargin = dp(10);
                 f.addView(t, lp);
             }
@@ -30,6 +30,10 @@ public final class HojaModos extends Hoja {
             contenido.addView(f, flp);
         }
         ayuda("Cambiar de modo no borra nada: solo cambia la acción principal y abre sus herramientas.");
+        LinearLayout.LayoutParams pie = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pie.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        contenido.addView(HojaLicencias.enlace(a), pie);
     }
 
     @Override

@@ -22,6 +22,8 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Genera las imágenes exportadas y las guarda en la galería o las comparte. */
 public final class Exportador {
@@ -33,7 +35,9 @@ public final class Exportador {
 
     public static final int REQ_PERMISO = 102;
 
+    private static final ExecutorService ARCHIVOS = Executors.newSingleThreadExecutor();
     private final Activity act;
+    private boolean cerrado;
     private Bitmap pendiente;
     private String pendienteNombre;
     private String pendienteMime;
@@ -43,44 +47,8 @@ public final class Exportador {
         act = activity;
     }
 
-    /** Imagen final del formato pedido (null si no hay nada visible). */
-    public static Bitmap render(TracingView lienzo, int formato) {
-        return render(lienzo, formato, true);
-    }
-
-    /** Igual, con el contorno blanco del sticker a elegir. */
-    public static Bitmap render(TracingView lienzo, int formato, boolean contornoSticker) {
-        try {
-            return renderInterno(lienzo, formato, contornoSticker);
-        } catch (OutOfMemoryError e) {
-            // Sin memoria: quien llama lo trata como «no se pudo» en vez de cerrarse.
-            return null;
-        }
-    }
-
-    private static Bitmap renderInterno(TracingView lienzo, int formato, boolean contornoSticker) {
-        switch (formato) {
-            case PNG_TRANSPARENTE:
-                return lienzo.renderComposite(false, true, true);
-            case JPG:
-            case PNG:
-                return lienzo.renderComposite(true, true, true);
-            case STICKER: {
-                Bitmap composite = lienzo.renderComposite(false, true, false);
-                if (composite == null) return null;
-                try {
-                    return StickerManager.vistaPrevia(composite, contornoSticker);
-                } finally {
-                    composite.recycle();
-                }
-            }
-            default:
-                return null;
-        }
-    }
-
     public static String mime(int formato) {
-        return formato == JPG ? "image/jpeg" : "image/png";
+        return formato == JPG ? "image/jpeg" : formato == STICKER ? "image/webp" : "image/png";
     }
 
     public static String nombre(int formato) {
@@ -91,7 +59,7 @@ public final class Exportador {
             case JPG:
                 return "calco_" + t + ".jpg";
             case STICKER:
-                return "calco_" + t + "_sticker.png";
+                return "calco_" + t + "_sticker.webp";
             default:
                 return "calco_" + t + ".png";
         }
@@ -103,8 +71,13 @@ public final class Exportador {
 
     /** Guarda y recicla el bitmap; avisa con el texto del resultado. */
     public void guardar(Bitmap bitmap, String nombre, String mime, Consumer<String> aviso) {
+        if (cerrado) {
+            bitmap.recycle();
+            aviso.accept(null);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 29) {
-            aviso.accept(guardarMediaStore(bitmap, nombre, mime));
+            guardarEnFondo(bitmap, nombre, mime, aviso);
         } else if (act.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
             if (pendiente != null) {
@@ -119,7 +92,7 @@ public final class Exportador {
             act.requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE},
                     REQ_PERMISO);
         } else {
-            aviso.accept(guardarAntiguo(bitmap, nombre, mime));
+            guardarEnFondo(bitmap, nombre, mime, aviso);
         }
     }
 
@@ -130,7 +103,7 @@ public final class Exportador {
         pendienteAviso = null;
         if (b == null || aviso == null) return;
         if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            aviso.accept(guardarAntiguo(b, pendienteNombre, pendienteMime));
+            guardarEnFondo(b, pendienteNombre, pendienteMime, aviso);
         } else {
             b.recycle();
             aviso.accept("Sin permiso: no se guardó la imagen");
@@ -138,10 +111,19 @@ public final class Exportador {
     }
 
     public void liberar() {
+        cerrado = true;
         if (pendiente != null) {
             pendiente.recycle();
             pendiente = null;
         }
+    }
+
+    private void guardarEnFondo(Bitmap b, String nombre, String mime, Consumer<String> aviso) {
+        ARCHIVOS.execute(() -> {
+            String resultado = Build.VERSION.SDK_INT >= 29
+                    ? guardarMediaStore(b, nombre, mime) : guardarAntiguo(b, nombre, mime);
+            act.runOnUiThread(() -> aviso.accept(resultado));
+        });
     }
 
     private String guardarMediaStore(Bitmap bitmap, String name, String mime) {
@@ -157,8 +139,8 @@ public final class Exportador {
                 if (os == null) throw new IOException("flujo nulo");
                 comprimir(bitmap, mime, os);
             }
-            return "Guardado en Imágenes › Calco";
-        } catch (Exception e) {
+            return "Guardado en la carpeta Calco de Imágenes";
+        } catch (Exception | OutOfMemoryError e) {
             if (uri != null) {
                 try {
                     act.getContentResolver().delete(uri, null, null);
@@ -174,16 +156,17 @@ public final class Exportador {
     private String guardarAntiguo(Bitmap bitmap, String name, String mime) {
         File dir = new File(Environment.getExternalStoragePublicDirectory(
                 Environment.DIRECTORY_PICTURES), "Calco");
+        File file = new File(dir, name);
         try {
             if (!dir.exists() && !dir.mkdirs()) return "No se pudo crear la carpeta";
-            File file = new File(dir, name);
             try (FileOutputStream fos = new FileOutputStream(file)) {
                 comprimir(bitmap, mime, fos);
             }
             MediaScannerConnection.scanFile(act, new String[]{file.getAbsolutePath()},
                     new String[]{mime}, null);
-            return "Guardado en Imágenes › Calco";
-        } catch (Exception e) {
+            return "Guardado en la carpeta Calco de Imágenes";
+        } catch (Exception | OutOfMemoryError e) {
+            file.delete();
             return "No se pudo guardar la imagen";
         } finally {
             bitmap.recycle();
@@ -191,7 +174,11 @@ public final class Exportador {
     }
 
     private static void comprimir(Bitmap bitmap, String mime, OutputStream os) throws IOException {
-        boolean jpg = mime.startsWith("image/jpeg");
+        if (mime.equals("image/webp")) {
+            os.write(StickerManager.codificarSticker(bitmap));
+            return;
+        }
+        boolean jpg = mime.equals("image/jpeg");
         if (!bitmap.compress(jpg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG,
                 jpg ? 95 : 100, os)) {
             throw new IOException("compresión fallida");
@@ -220,23 +207,52 @@ public final class Exportador {
     }
 
     /** Escribe la imagen en la caché y abre el selector del sistema. Recicla el bitmap. */
-    public String compartir(Bitmap bitmap, String nombre, String mime) {
-        File dir = CompartirProvider.carpeta(act);
-        limpiarCompartidos(dir);
-        File file = new File(dir, nombre);
-        int dot = nombre.lastIndexOf('.');
-        for (int n = 2; file.exists(); n++) {
-            nombre = nombre.substring(0, dot) + "_" + n + nombre.substring(dot);
-            file = new File(dir, nombre);
-            if (n > 99) break;
+    public void compartir(Bitmap bitmap, String nombre, String mime, Consumer<String> aviso) {
+        if (cerrado) {
+            bitmap.recycle();
+            aviso.accept(null);
+            return;
         }
-        try (FileOutputStream fos = new FileOutputStream(file)) {
-            comprimir(bitmap, mime, fos);
-        } catch (Exception e) {
-            return "No se pudo preparar la imagen";
+        ARCHIVOS.execute(() -> {
+            String preparado = prepararCompartir(bitmap, nombre, mime);
+            act.runOnUiThread(() -> {
+                if (cerrado) aviso.accept(null);
+                else aviso.accept(preparado == null ? "No se pudo preparar la imagen" : abrirCompartir(preparado, mime));
+            });
+        });
+    }
+
+    private String prepararCompartir(Bitmap bitmap, String nombre, String mime) {
+        File reservado = null;
+        try {
+            File dir = CompartirProvider.carpeta(act);
+            limpiarCompartidos(dir);
+            reservado = reservarCompartido(dir, nombre);
+            try (FileOutputStream fos = new FileOutputStream(reservado)) {
+                comprimir(bitmap, mime, fos);
+            }
+            return reservado.getName();
+        } catch (Exception | OutOfMemoryError e) {
+            if (reservado != null) reservado.delete();
+            return null;
         } finally {
             bitmap.recycle();
         }
+    }
+
+    private static File reservarCompartido(File dir, String nombre) throws IOException {
+        int punto = nombre.lastIndexOf('.');
+        String base = nombre.substring(0, punto);
+        String extension = nombre.substring(punto);
+        for (int n = 1; n <= 99; n++) {
+            String candidato = n == 1 ? nombre : base + "_" + n + extension;
+            File file = new File(dir, candidato);
+            if (file.createNewFile()) return file;
+        }
+        return File.createTempFile(base + "_" + System.currentTimeMillis() + "_", extension, dir);
+    }
+
+    private String abrirCompartir(String nombre, String mime) {
         Uri uri = CompartirProvider.uri(act, nombre);
         Intent send = new Intent(Intent.ACTION_SEND);
         send.setType(mime);

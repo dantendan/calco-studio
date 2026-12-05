@@ -3,12 +3,9 @@ package io.github.dantendan.calco.ui;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.text.InputType;
-import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.GridLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 
 import java.util.function.Consumer;
 
@@ -59,28 +56,15 @@ public final class Dialogos {
 
     /** Rejilla con todos los emojis. */
     public static void elegirEmoji(Context c, Consumer<String> hecho) {
-        GridLayout g = new GridLayout(c);
-        g.setColumnCount(6);
-        int p = Tema.dp(c, 12);
-        g.setPadding(p, p, p, p);
-        AlertDialog[] d = new AlertDialog[1];
-        for (String em : Emojis.TODOS) {
-            TextView t = Tema.texto(c, em, 26f, Tema.TEXTO);
-            t.setGravity(Gravity.CENTER);
-            t.setBackground(Tema.onda(c, 0, Tema.dp(c, 12)));
-            t.setContentDescription("Emoji " + em);
-            t.setOnClickListener(v -> {
-                hecho.accept(em);
-                if (d[0] != null) d[0].dismiss();
-            });
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                    GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
-            lp.width = 0;
-            lp.height = Tema.dp(c, 52);
-            g.addView(t, lp);
-        }
-        ScrollView sv = new ScrollView(c);
-        sv.addView(g);
-        d[0] = builder(c).setTitle("Elige un emoji").setView(sv).setNegativeButton("Cerrar", null).show();
+        AlertDialog[] dialogo = new AlertDialog[1];
+        SelectorEmoji selector = new SelectorEmoji(c, 6, entrada -> {
+            hecho.accept(entrada.codigo);
+            dialogo[0].dismiss();
+        });
+        int margen = Tema.dp(c, 12);
+        selector.setPadding(margen, margen, margen, margen);
+        ScrollView scroll = new ScrollView(c);
+        scroll.addView(selector);
+        dialogo[0] = builder(c).setTitle("Elige un emoji").setView(scroll).setNegativeButton("Cerrar", null).show();
     }
 }

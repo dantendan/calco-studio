@@ -41,11 +41,14 @@ import io.github.dantendan.calco.R;
 public final class Inicio {
 
     public static final String[][] MODOS = {
-            {"✏️", "Calcar", "Mesa de luz con rejilla"},
-            {"🙂", "Sticker", "Quita el fondo y a WhatsApp"},
-            {"😂", "Meme", "Texto arriba y abajo"},
-            {"🖼️", "Collage", "Varias fotos en una"},
+            {"Calcar", "Mesa de luz con rejilla"},
+            {"Sticker", "Quita el fondo y a WhatsApp"},
+            {"Meme", "Texto arriba y abajo"},
+            {"Collage", "Varias fotos en una"},
     };
+    static final int[] ICONOS = {R.drawable.ic_inicio_calcar, R.drawable.ic_inicio_sticker,
+            R.drawable.ic_inicio_meme, R.drawable.ic_inicio_collage};
+
     /** Modo de {@link Anfitrion} de cada tarjeta. */
     public static final int[] MODO_DE = {Anfitrion.MODO_CALCAR, Anfitrion.MODO_STICKER, Anfitrion.MODO_MEME,
             Anfitrion.MODO_COLLAGE};
@@ -98,7 +101,7 @@ public final class Inicio {
             f.setBaselineAligned(false);
             for (int col = 0; col < 2; col++) {
                 int i = fila * 2 + col;
-                View t = tarjeta(c, MODOS[i][0], MODOS[i][1], MODOS[i][2], false, () -> a.elegirModo(MODO_DE[i]));
+                View t = tarjeta(c, ICONOS[i], MODOS[i][0], MODOS[i][1], false, () -> a.elegirModo(MODO_DE[i]));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(124), 1f);
                 if (col == 0) lp.rightMargin = dp(12);
                 f.addView(t, lp);
@@ -139,6 +142,11 @@ public final class Inicio {
         box.addView(seccionRecientes, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        LinearLayout.LayoutParams pie = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pie.topMargin = dp(12);
+        box.addView(HojaLicencias.enlace(a), pie);
+
         vista.addView(box, new ScrollView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         animar();
@@ -149,7 +157,7 @@ public final class Inicio {
     }
 
     /** Tarjeta grande de un modo (también en la hoja de modos). */
-    static LinearLayout tarjeta(Context c, String emoji, String titulo, String sub, boolean marcada, Runnable r) {
+    static LinearLayout tarjeta(Context c, int icono, String titulo, String sub, boolean marcada, Runnable r) {
         LinearLayout t = new LinearLayout(c);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setGravity(Gravity.CENTER_VERTICAL);
@@ -160,9 +168,11 @@ public final class Inicio {
                 : Tema.onda(c, Tema.PANEL, Tema.dp(c, 20)));
         t.setContentDescription(titulo + ": " + sub);
         t.setOnClickListener(v -> r.run());
-        TextView e = Tema.texto(c, emoji, 28f, Tema.TEXTO);
-        e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        t.addView(e);
+        ImageView dibujo = new ImageView(c);
+        dibujo.setImageResource(icono);
+        dibujo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int lado = Tema.dp(c, 48);
+        t.addView(dibujo, new LinearLayout.LayoutParams(lado, lado));
         TextView ti = Tema.texto(c, titulo, 19f, Tema.CREMA);
         ti.setTypeface(Tema.fuenteTitulo(c));
         ti.setPadding(0, Tema.dp(c, 4), 0, 0);
@@ -191,7 +201,7 @@ public final class Inicio {
 
     /**
      * Últimas imágenes que exportó la app (sus propios archivos de
-     * Imágenes › Calco). En Android 10+ no hace falta permiso. En Android 8-9 se
+     * la carpeta Calco de Imágenes). En Android 10+ no hace falta permiso. En Android 8-9 se
      * usa el permiso de escritura que la app ya pide para guardar (incluye la
      * lectura); si aún no se ha concedido, no hay Recientes.
      */

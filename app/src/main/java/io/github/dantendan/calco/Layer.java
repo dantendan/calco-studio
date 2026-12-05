@@ -3,6 +3,7 @@ package io.github.dantendan.calco;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
 
 /**
  * Una capa: imagen procesada + su transformación dentro del lienzo.
@@ -48,6 +49,42 @@ public final class Layer {
     /** Modelo si es un collage (se dibuja en vivo; no tiene bitmap propio). */
     public Collage collage;
 
+    /** Modelo fijo y caché de vista efímera. El historial conserva el modelo por identidad. */
+    public final EmojiCapa emoji;
+    Drawable emojiVista;
+    private EmojiCapa.Dibujo emojiEfectos;
+    volatile ImageEngine.Clave emojiPeticion;
+
+    public Layer() {
+        this(null);
+    }
+
+    Layer(EmojiCapa emoji) {
+        this.emoji = emoji;
+    }
+
+    void soltarVistaEmoji() {
+        emojiPeticion = null;
+        ponerEfectoEmoji(null);
+        emojiVista = null;
+    }
+
+    EmojiCapa.Dibujo efectoEmoji() {
+        return emojiEfectos;
+    }
+
+    /** Exclusivo del hilo de la vista. Los efectos de vista no entran en el historial. */
+    void ponerEfectoEmoji(EmojiCapa.Dibujo dibujo) {
+        EmojiCapa.Dibujo anterior = emojiEfectos;
+        if (anterior == dibujo) return;
+        emojiEfectos = dibujo;
+        if (anterior != null) anterior.retirarDeVista();
+    }
+
+    public boolean esEmoji() {
+        return emoji != null;
+    }
+
     /**
      * Textos creados por una plantilla de collage: id de su collage y el texto
      * con que nacieron (si no se han cambiado, la plantilla siguiente los sustituye).
@@ -89,7 +126,7 @@ public final class Layer {
 
     /** Copia que comparte imagen, máscara y resultado (nada se modifica en el sitio). */
     public Layer duplicar(String nombre) {
-        Layer c = new Layer();
+        Layer c = new Layer(emoji);
         c.name = nombre;
         c.source = source;
         c.data = data;
@@ -140,6 +177,7 @@ public final class Layer {
 
     /** Ancho en unidades de capa. */
     public int width() {
+        if (emoji != null) return emoji.lado;
         Collage k = collage;
         if (k != null) return k.ancho;
         Bitmap b = base();
@@ -147,6 +185,7 @@ public final class Layer {
     }
 
     public int height() {
+        if (emoji != null) return emoji.lado;
         Collage k = collage;
         if (k != null) return k.alto;
         Bitmap b = base();
@@ -179,6 +218,11 @@ public final class Layer {
      * nada opaco, la imagen entera.
      */
     public RectF contenido() {
+        if (emoji != null) {
+            int m = ImageEngine.clave(this).margen();
+            caja.set(-m, -m, emoji.lado + m, emoji.lado + m);
+            return caja;
+        }
         Collage k = collage;
         if (k != null) {
             caja.set(0, 0, k.ancho, k.alto);

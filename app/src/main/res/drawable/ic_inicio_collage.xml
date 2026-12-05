@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Icono propio de Calco Studio. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+    <path android:pathData="M8,6 H40 Q43,6 43,9 V39 Q43,42 40,42 H8 Q5,42 5,39 V9 Q5,6 8,6 Z" android:fillColor="#1F2843" android:strokeColor="#F4ECDC" android:strokeWidth="2.2" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M9,10 H24 V37 H9 Z M28,10 H39 V21 H28 Z M28,25 H39 V37 H28 Z" android:fillColor="#2EC4B6" />
+    <path android:pathData="M9,30 L15,23 L23,32 M28,19 L33,14 L39,20 M28,34 L32,30 L39,36" android:strokeColor="#1F2843" android:strokeWidth="1.6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M18,16 H18.2 M36,13 H36.2 M36,28 H36.2" android:strokeColor="#F4ECDC" android:strokeWidth="2.4" android:strokeLineCap="round" android:strokeLineJoin="round" />
+</vector>

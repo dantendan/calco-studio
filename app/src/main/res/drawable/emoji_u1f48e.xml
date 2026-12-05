@@ -1,0 +1,14 @@
+<!-- Noto Emoji (Google), Apache 2.0. Adaptado de SVG a VectorDrawable. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="32dp" android:height="32dp" android:viewportWidth="128.0" android:viewportHeight="128.0">
+    <path android:pathData="M4.01,47.94 L21.49,21.43 L35.03,36.9 Z" android:fillType="nonZero" android:fillColor="#E1F5FE" />
+    <path android:pathData="M44.11,68.26 L4.01,47.94 L35.03,36.9 Z" android:fillType="nonZero" android:fillColor="#81D4FA" />
+    <path android:pathData="M63.94,43.06 L35.03,36.9 L44.11,68.26 Z" android:fillType="nonZero" android:fillColor="#64B5F6" />
+    <path android:pathData="M123.87,47.94 L106.39,21.43 L92.85,36.9 Z" android:fillType="nonZero" android:fillColor="#0288D1" />
+    <path android:pathData="M83.77,68.26 L123.87,47.94 L92.85,36.9 Z" android:fillType="nonZero" android:fillColor="#81D4FA" />
+    <path android:pathData="M63.94,43.06 L92.85,36.9 L83.77,68.26 Z" android:fillType="nonZero" android:fillColor="#E1F5FE" />
+    <path android:pathData="M83.77,68.26 L63.94,43.06 L44.11,68.26 Z" android:fillType="nonZero" android:fillColor="#B2EBF2" />
+    <path android:pathData="M43.0,10.06 L84.88,10.06 L106.39,21.43 L92.85,36.9 L63.94,43.06 L35.03,36.9 L21.49,21.43 Z" android:fillType="nonZero" android:fillColor="#B3E5FC" />
+    <path android:pathData="M63.94,117.27 L4.01,47.94 L44.11,68.26 Z" android:fillType="nonZero" android:fillColor="#1E88E5" />
+    <path android:pathData="M63.94,117.27 L123.87,47.94 L83.77,68.26 Z" android:fillType="nonZero" android:fillColor="#B3E5FC" />
+    <path android:pathData="M83.77,68.26 L83.77,68.26 L63.94,117.27 L44.11,68.26 Z" android:fillType="nonZero" android:fillColor="#E1F5FE" />
+</vector>

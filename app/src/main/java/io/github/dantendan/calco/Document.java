@@ -69,7 +69,7 @@ public final class Document {
 
     public boolean hasContent() {
         for (Layer l : layers) {
-            if (l.visible && (l.collage != null || (l.display != null && !l.display.isRecycled()))) return true;
+            if (l.visible && (l.collage != null || l.esEmoji() || (l.display != null && !l.display.isRecycled()))) return true;
         }
         return false;
     }

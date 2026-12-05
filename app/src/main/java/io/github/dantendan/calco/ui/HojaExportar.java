@@ -53,6 +53,9 @@ public final class HojaExportar extends Hoja {
     private final LinearLayout guardarPrincipal;
     private final LinearLayout guardarSecundario;
     private Bitmap previa;
+    private int revisionPrevia;
+    private boolean previaEnCurso;
+    private boolean exportando;
     private int formato;
 
     public HojaExportar(Anfitrion anfitrion, Exportador exportador) {
@@ -121,7 +124,9 @@ public final class HojaExportar extends Hoja {
         avisoFondo.setGravity(android.view.Gravity.CENTER_VERTICAL);
         avisoFondo.setPadding(dp(12), dp(6), dp(6), dp(6));
         avisoFondo.setBackground(Tema.redondo(0x22FF8A3D, dp(14), 0x66FF8A3D, dp(1)));
+        avisoFondo.addView(Tema.icono(c, R.drawable.ic_aviso, Tema.NARANJA, 20));
         TextView af = Tema.texto(c, "La imagen conserva su fondo.", 13.5f, Tema.TEXTO);
+        af.setPadding(dp(6), 0, 0, 0);
         avisoFondo.addView(af, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         avisoFondo.addView(Tema.botonSecundario(c, R.drawable.ic_recortar, "Quitar fondo",
                 () -> ed().quitarFondoVisibles()));
@@ -213,22 +218,8 @@ public final class HojaExportar extends Hoja {
     }
 
     private void actualizarPrevia() {
-        Bitmap full = Exportador.render(a.lienzo(), formato, contorno.isChecked());
-        Bitmap vieja = previa;
-        previa = null;
-        if (full != null) {
-            int lado = dp(104) * 2;
-            float s = Math.min(1f, Math.min((float) lado / full.getWidth(), (float) lado / full.getHeight()));
-            if (s < 1f) {
-                previa = Bitmap.createScaledBitmap(full, Math.max(1, Math.round(full.getWidth() * s)),
-                        Math.max(1, Math.round(full.getHeight() * s)), true);
-                full.recycle();
-            } else {
-                previa = full;
-            }
-        }
-        vistaPrevia.setImageBitmap(previa);
-        if (vieja != null) vieja.recycle();
+        revisionPrevia++;
+        pedirPrevia();
         boolean transparente = formato == Exportador.PNG_TRANSPARENTE || formato == Exportador.STICKER;
         marcoPrevia.setBackground(transparente ? Tema.damero(c) : Tema.redondo(Tema.NOCHE, dp(14)));
         marcoPrevia.setOutlineProvider(new android.view.ViewOutlineProvider() {
@@ -239,23 +230,68 @@ public final class HojaExportar extends Hoja {
         });
     }
 
-    private Bitmap generar() {
-        Bitmap b = Exportador.render(a.lienzo(), formato, contorno.isChecked());
-        if (b == null) a.aviso(formato == Exportador.STICKER ? "El dibujo está vacío" : "No hay nada visible", null, null);
-        return b;
+    private void pedirPrevia() {
+        if (previaEnCurso || cerrada) return;
+        previaEnCurso = true;
+        int revision = revisionPrevia;
+        boolean enCola = ed().exportar(formato, contorno.isChecked(), dp(208), bitmap -> {
+            previaEnCurso = false;
+            if (cerrada || revision != revisionPrevia) {
+                if (bitmap != null) bitmap.recycle();
+                pedirPrevia();
+                return;
+            }
+            Bitmap vieja = previa;
+            previa = bitmap;
+            vistaPrevia.setImageBitmap(previa);
+            if (vieja != null) vieja.recycle();
+        });
+        if (!enCola) previaEnCurso = false;
+    }
+
+    private void generar(boolean compartir) {
+        if (exportando) {
+            a.aviso("Exportando…", null, null);
+            return;
+        }
+        exportando = true;
+        boolean enCola = false;
+        int elegido = formato;
+        try {
+            String nombre = Exportador.nombre(elegido);
+            String mime = Exportador.mime(elegido);
+            enCola = ed().exportar(elegido, contorno.isChecked(), Integer.MAX_VALUE, bitmap -> {
+                if (bitmap == null) {
+                    exportacionTerminada(elegido == Exportador.STICKER ? "No se pudo crear el sticker"
+                            : "No se pudo exportar la imagen");
+                    return;
+                }
+                boolean entregado = false;
+                try {
+                    if (compartir) exportador.compartir(bitmap, nombre, mime, this::exportacionTerminada);
+                    else exportador.guardar(bitmap, nombre, mime, this::exportacionTerminada);
+                    entregado = true;
+                } finally {
+                    if (!entregado) exportando = false;
+                }
+            });
+            if (!enCola) exportacionTerminada("No se pudo exportar la imagen");
+        } finally {
+            if (!enCola) exportando = false;
+        }
+    }
+
+    private void exportacionTerminada(String aviso) {
+        exportando = false;
+        if (aviso != null) a.aviso(aviso, null, null);
     }
 
     private void guardar() {
-        Bitmap b = generar();
-        if (b == null) return;
-        exportador.guardar(b, Exportador.nombre(formato), Exportador.mime(formato), t -> a.aviso(t, null, null));
+        generar(false);
     }
 
     private void compartir() {
-        Bitmap b = generar();
-        if (b == null) return;
-        String error = exportador.compartir(b, Exportador.nombre(formato), Exportador.mime(formato));
-        if (error != null) a.aviso(error, null, null);
+        generar(true);
     }
 
     // ------------------------------------------------------------------
@@ -268,10 +304,25 @@ public final class HojaExportar extends Hoja {
         for (String e : Emojis.SUGERIDOS) opciones.add(e);
         for (String e : emojis) if (!opciones.contains(e)) opciones.add(0, e);
         for (String e : opciones) {
-            TextView t = Tema.ficha(c, e, () -> alternarEmoji(e));
-            t.setTextSize(20f);
-            t.setContentDescription("Emoji " + e);
-            Tema.marcarFicha(c, t, emojis.contains(e));
+            Emojis.Entrada entrada = Emojis.buscar(e);
+            View t;
+            boolean marcado = emojis.contains(e);
+            if (entrada != null) {
+                ImageView icono = new ImageView(c);
+                icono.setImageResource(entrada.dibujo);
+                icono.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                icono.setPadding(dp(9), dp(8), dp(9), dp(8));
+                icono.setBackground(Tema.onda(c, marcado ? 0x332EC4B6 : Tema.PANEL2, dp(12)));
+                icono.setContentDescription(entrada.nombre);
+                icono.setSelected(marcado);
+                icono.setOnClickListener(v -> alternarEmoji(e));
+                t = icono;
+            } else {
+                TextView unicode = Tema.ficha(c, e, () -> alternarEmoji(e));
+                unicode.setTextSize(20f);
+                Tema.marcarFicha(c, unicode, marcado);
+                t = unicode;
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(50), dp(46));
             lp.rightMargin = dp(6);
             filaEmojis.addView(t, lp);
@@ -280,7 +331,7 @@ public final class HojaExportar extends Hoja {
             if (!emojis.contains(e)) alternarEmoji(e);
         }));
         filaEmojis.addView(mas, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)));
-        elegidos.setText("Emojis del sticker (1 a 3): " + (emojis.isEmpty() ? "elige al menos uno" : String.join(" ", emojis)));
+        elegidos.setText("Emojis del sticker · " + emojis.size() + " de 3");
     }
 
     private void alternarEmoji(String e) {
@@ -302,8 +353,8 @@ public final class HojaExportar extends Hoja {
 
     private void pintarPaquete() {
         StickerManager.Paquete p = paqueteActual();
-        paquete.setText(p == null ? "Nuevo: «Mis stickers» ▾"
-                : "«" + p.nombre + "» · " + p.propios.size() + "/" + StickerManager.MAX_STICKERS + " ▾");
+        paquete.setText(p == null ? "Nuevo: «Mis stickers»"
+                : "«" + p.nombre + "» · " + p.propios.size() + "/" + StickerManager.MAX_STICKERS + "");
         paquete.setContentDescription("Paquete de destino: " + (p == null ? "nuevo" : p.nombre));
     }
 
@@ -313,7 +364,7 @@ public final class HojaExportar extends Hoja {
         for (int i = 0; i < ps.size(); i++) {
             ops[i] = ps.get(i).nombre + " (" + ps.get(i).propios.size() + "/" + StickerManager.MAX_STICKERS + ")";
         }
-        ops[ps.size()] = "＋ Nuevo paquete…";
+        ops[ps.size()] = "Nuevo paquete…";
         Dialogos.elegir(c, "Guardar en el paquete", ops, i -> {
             if (i < ps.size()) {
                 usarPaquete(ps.get(i).id);
@@ -354,16 +405,19 @@ public final class HojaExportar extends Hoja {
         final String idElegido = p != null ? p.id : null;
         final boolean conContorno = contorno.isChecked();
         final String[] ems = emojis.toArray(new String[0]);
-        // El dibujo se compone aquí (lee las capas); lo pesado va a un hilo aparte.
-        final Bitmap composite;
-        try {
-            composite = a.lienzo().renderComposite(false, true, false);
-        } catch (OutOfMemoryError e) {
-            a.aviso("No hay memoria para crear el sticker. Prueba con menos capas.", null, null);
-            return;
-        }
-        if (composite == null) return;
         ponerCreando(true);
+        ed().componerSticker(composite -> {
+            if (composite == null || a.actividad().isDestroyed()) {
+                if (composite != null) composite.recycle();
+                ponerCreando(false);
+                a.aviso("No se pudo crear el sticker", null, null);
+                return;
+            }
+            guardarEnPaquete(idElegido, conContorno, ems, composite);
+        });
+    }
+
+    private void guardarEnPaquete(String idElegido, boolean conContorno, String[] ems, Bitmap composite) {
         new Thread(() -> {
             String error = null;
             String id = idElegido;
@@ -414,6 +468,7 @@ public final class HojaExportar extends Hoja {
     @Override
     public void alCerrar() {
         cerrada = true;
+        exportando = false;
         vistaPrevia.setImageDrawable(null);
         if (previa != null) {
             previa.recycle();

@@ -19,7 +19,7 @@ import io.github.dantendan.calco.Layer;
 import io.github.dantendan.calco.R;
 
 /**
- * Panel de capas: miniatura, nombre, ojo y asa ⋮⋮ para reordenar arrastrando
+ * Panel de capas: miniatura, nombre, ojo y asa para reordenar arrastrando
  * (implementación propia, sin RecyclerView). La de arriba de la lista es la
  * que se dibuja encima.
  */
@@ -59,7 +59,10 @@ public final class PanelCapas extends Hoja {
             }
         });
         btnColapsar = Tema.botonHerramienta(c, R.drawable.ic_colapsar, "Colapsar", () -> {
-            if (ed().fusionar()) a.aviso("Capas colapsadas en una", "DESHACER", a::deshacer);
+            ed().fusionar(si -> {
+                if (si) a.aviso("Capas colapsadas en una", "DESHACER", a::deshacer);
+                else a.aviso("No se pudieron colapsar las capas", null, null);
+            });
         });
         btnVaciar = Tema.botonHerramienta(c, R.drawable.ic_lienzo_nuevo, "Vaciar", () -> {
             ed().vaciar();
@@ -128,7 +131,8 @@ public final class PanelCapas extends Hoja {
             }
         });
         Bitmap m = l.esCollage() ? miniaturaCollage(l.collage) : miniatura(l.display);
-        if (m != null) mini.setImageBitmap(m);
+        if (l.esEmoji()) mini.setImageResource(l.emoji.recurso);
+        else if (m != null) mini.setImageBitmap(m);
         if (!l.visible) mini.setAlpha(0.4f);
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(46), dp(46));
         mlp.rightMargin = dp(12);
@@ -165,6 +169,9 @@ public final class PanelCapas extends Hoja {
             String t = l.texto.texto.replace('\n', ' ').trim();
             if (t.length() > 24) t = t.substring(0, 23) + "…";
             s = l.name != null && l.name.startsWith("Emoji") ? "Emoji" : "Texto · «" + t + "»";
+        } else if (l.esEmoji()) {
+            s = l.contorno > 0 ? "Emoji · Contorno" : "Emoji";
+            if (l.sombra > 0) s += " · Sombra";
         } else if (l.esCollage()) {
             int n = l.collage.fotos.length;
             s = "Collage · " + l.collage.plantilla.nombre + " · " + n + (n == 1 ? " foto" : " fotos");

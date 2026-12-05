@@ -64,7 +64,7 @@ public final class HojaStickers extends Hoja {
         setTitulo("Mis stickers");
         List<StickerManager.Paquete> ps = StickerManager.paquetes(c);
         if (ps.isEmpty()) {
-            TextView t = Tema.texto(c, "Aún no tienes stickers. Crea uno desde Exportar › Sticker.", 14f, Tema.SUAVE);
+            TextView t = Tema.texto(c, "Aún no tienes stickers. Crea uno eligiendo Sticker en Exportar.", 14f, Tema.SUAVE);
             t.setPadding(dp(4), dp(10), dp(4), dp(10));
             cuerpo.addView(t);
         }

@@ -637,12 +637,14 @@ public final class StickerManager {
         Bitmap sticker = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888);
         dibujarRecorte(new Canvas(sticker), src, bounds, contenido);
         if (!contorno) return sticker;
-        Bitmap con = ImageEngine.efectos(sticker, CONTORNO_STICKER, 0xFFFFFFFF, 0, 0f, 0f, 0, null);
-        sticker.recycle();
-        return con;
+        try {
+            return ImageEngine.efectos(sticker, CONTORNO_STICKER, 0xFFFFFFFF, 0, 0f, 0f, 0, null);
+        } finally {
+            sticker.recycle();
+        }
     }
 
-    private static int[] alphaBounds(Bitmap bitmap) {
+    static int[] alphaBounds(Bitmap bitmap) {
         int w = bitmap.getWidth();
         int h = bitmap.getHeight();
         // Fila a fila: no hace falta copiar la imagen entera.
@@ -671,15 +673,31 @@ public final class StickerManager {
         float[] areas = contorno ? new float[]{470f, 430f, 390f, 350f} : new float[]{486f, 446f, 406f, 366f};
         for (float area : areas) {
             Bitmap sticker = componer(src, bounds, area, contorno);
-            for (int quality : new int[]{92, 85, 78, 70, 60, 50}) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                sticker.compress(Bitmap.CompressFormat.WEBP, quality, out);
-                if (out.size() <= MAX_STICKER_BYTES) {
-                    sticker.recycle();
-                    return out.toByteArray();
-                }
+            try {
+                byte[] webp = comprimirWebp(sticker);
+                if (webp != null) return webp;
+            } finally {
+                sticker.recycle();
             }
-            sticker.recycle();
+        }
+        return null;
+    }
+
+    static byte[] codificarSticker(Bitmap sticker) throws IOException {
+        byte[] webp = comprimirWebp(sticker);
+        if (webp != null) return webp;
+        int[] caja = alphaBounds(sticker);
+        if (caja != null) webp = renderSticker(sticker, caja, false);
+        if (webp == null) throw new IOException("No se pudo reducir el sticker a 100 KB");
+        return webp;
+    }
+
+    private static byte[] comprimirWebp(Bitmap sticker) {
+        for (int calidad : new int[]{92, 85, 78, 70, 60, 50}) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (sticker.compress(Bitmap.CompressFormat.WEBP, calidad, out) && out.size() <= MAX_STICKER_BYTES) {
+                return out.toByteArray();
+            }
         }
         return null;
     }

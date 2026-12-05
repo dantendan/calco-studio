@@ -37,7 +37,7 @@ public final class HojaAuto extends Hoja {
     private int generacion;
 
     public HojaAuto(Anfitrion anfitrion) {
-        super(anfitrion, "Collage automático ✨", R.drawable.ic_auto);
+        super(anfitrion, "Collage automático", R.drawable.ic_chispa);
         scroll = new HorizontalScrollView(c);
         scroll.setHorizontalScrollBarEnabled(false);
         scroll.setHorizontalFadingEdgeEnabled(true);
@@ -57,7 +57,7 @@ public final class HojaAuto extends Hoja {
 
         // «Ver todas» y la ayuda: con la hoja desplegada.
         int desde = contenido.getChildCount();
-        verTodas = Tema.texto(c, "Ver todas las plantillas ▸", 14f, Tema.TURQUESA);
+        verTodas = Tema.texto(c, "Ver todas las plantillas", 14f, Tema.TURQUESA);
         verTodas.setTypeface(Tema.medio());
         verTodas.setMinHeight(dp(44));
         verTodas.setGravity(Gravity.CENTER_VERTICAL);
@@ -90,7 +90,7 @@ public final class HojaAuto extends Hoja {
         Layer l = ed().collageSeleccionado();
         if (l == null) return;
         Collage k = l.collage;
-        verTodas.setText(todas ? "Ver solo las mejores ▾" : "Ver todas las plantillas ▸");
+        verTodas.setText(todas ? "Ver solo las mejores" : "Ver todas las plantillas");
         // Se recalcula si cambian las fotos o lo que conserva cada propuesta.
         int t = k.tocado;
         Object nueva = java.util.Arrays.asList(k.fotos, k.ajustes, t & ~Collage.TOCADO_ORDEN,

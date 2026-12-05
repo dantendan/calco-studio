@@ -705,36 +705,15 @@ public class TracingView extends View {
         invalidate();
     }
 
-    /**
-     * Compone las capas en un bitmap. No incluye el zoom/arrastre de la vista.
-     *
-     * @param withBackground   pinta el color de fondo del documento
-     * @param applyAdjustments aplica saturación/contraste/brillo/invertir
-     * @param lineColorForBg   pone las líneas en blanco si el fondo es oscuro
-     */
-    public Bitmap renderComposite(boolean withBackground, boolean applyAdjustments, boolean lineColorForBg) {
-        Document d = document;
-        if (d == null || d.width <= 0 || d.height <= 0) return null;
-        Bitmap out = Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(out);
-        if (withBackground) canvas.drawColor(d.bgColor);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG | Paint.DITHER_FLAG);
-        Matrix m = new Matrix();
-        for (Layer layer : d.layers) {
-            if (layer.visible && layer.esCollage()) {
-                dibujarCollage(canvas, layer, applyAdjustments ? baseFilter : null, false);
-                continue;
-            }
-            if (!layer.visible || layer.display == null || layer.display.isRecycled()) continue;
-            p.setColorFilter(filterFor(layer, applyAdjustments, lineColorForBg));
-            p.setAlpha(layer.opacity);
-            int save = canvas.save();
-            layer.matrizDibujo(m);
-            canvas.concat(m);
-            canvas.drawBitmap(layer.display, 0f, 0f, p);
-            canvas.restoreToCount(save);
+    Composicion capturar(boolean fondo, boolean ajustes, boolean lineasParaFondo) {
+        Composicion composicion = new Composicion(document, fondo);
+        for (Layer l : document.layers) {
+            if (!l.visible || (!l.esEmoji() && !l.esCollage()
+                    && (l.display == null || l.display.isRecycled()))) continue;
+            composicion.anadir(l, l.esCollage() ? (ajustes ? baseFilter : null)
+                    : filterFor(l, ajustes, lineasParaFondo));
         }
-        return out;
+        return composicion;
     }
 
     // ------------------------------------------------------------------
@@ -754,6 +733,28 @@ public class TracingView extends View {
         }
         c.dibujar(canvas, edicion);
         canvas.restoreToCount(save);
+    }
+
+    private void dibujarEmoji(Canvas canvas, Layer layer) {
+        int save = canvas.save();
+        canvas.concat(layer.matrix);
+        paint.setAlpha(layer.opacity);
+        paint.setColorFilter(baseFilter);
+        EmojiCapa.Dibujo efectos = layer.efectoEmoji();
+        try {
+            if (efectos != null && !efectos.bitmap.isRecycled() && ImageEngine.clave(layer).aEscala(efectos.clave.escala).equals(efectos.clave)) {
+                efectos.dibujar(canvas, paint);
+            } else {
+                if (layer.emojiVista == null) layer.emojiVista = layer.emoji.nuevoDibujo();
+                float escala = getViewScale() * EmojiCapa.escala(layer.matrix);
+                EmojiCapa.dibujar(layer.emojiVista, canvas, layer.emoji.lado, escala, paint);
+            }
+        } catch (OutOfMemoryError e) {
+            // Si el reintento tampoco cabe, la capa se conserva para el siguiente redibujado.
+            layer.emojiVista = null;
+        } finally {
+            canvas.restoreToCount(save);
+        }
     }
 
     private ColorMatrixColorFilter filterFor(Layer layer, boolean applyAdjustments, boolean lineColorForBg) {
@@ -808,6 +809,10 @@ public class TracingView extends View {
             for (Layer layer : d.layers) {
                 if (layer.visible && layer.esCollage()) {
                     dibujarCollage(canvas, layer, baseFilter, !locked);
+                    continue;
+                }
+                if (layer.visible && layer.esEmoji()) {
+                    dibujarEmoji(canvas, layer);
                     continue;
                 }
                 Bitmap original = verOriginal && !locked && layer == d.activeLayer() && layer.visible
@@ -1168,6 +1173,10 @@ public class TracingView extends View {
                 {r * .7f, r * .7f}, {-r * .7f, r * .7f}, {r * .7f, -r * .7f}, {-r * .7f, -r * .7f}};
         for (int i = d.layers.size() - 1; i >= 0; i--) {
             Layer l = d.layers.get(i);
+            if (l.esEmoji()) {
+                if (l.visible && l.opacity >= 10 && dentroDeCapa(l, x, y)) return i;
+                continue;
+            }
             if (l.esCollage()) {
                 if (!l.visible || l.opacity < 10) continue;
                 float[] p = enCapa(l, x, y);

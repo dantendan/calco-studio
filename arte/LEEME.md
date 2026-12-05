@@ -15,3 +15,10 @@ La licencia MIT del código **no** cubre a Punto ni el arte derivado (el icono d
 ## Fuente Anton
 
 `app/src/main/res/font/anton.ttf`, de The Anton Project Authors (diseño original de Vernon Adams), con licencia SIL Open Font License 1.1: mira `OFL_Anton.txt`. Se usa en los textos y en los memes clásicos.
+
+
+## Noto Emoji
+
+Emojis: Noto Emoji © Google, Apache License 2.0. Los SVG de la versión `v2.051` se han convertido a VectorDrawable o a WebP de 512 px para los diseños con efectos que Android no reproduce con VectorDrawable.
+
+[Archivos originales](https://github.com/googlefonts/noto-emoji/tree/v2.051/svg) · [Licencia](LICENSE_NotoEmoji.txt)

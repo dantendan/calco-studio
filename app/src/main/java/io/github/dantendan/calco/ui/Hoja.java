@@ -15,7 +15,7 @@ import io.github.dantendan.calco.Editor;
 import io.github.dantendan.calco.R;
 
 /**
- * Panel inferior con título y ✕. No tapa más de ~45 % de la pantalla y el
+ * Panel inferior con título y botón de cierre. No tapa más de ~45 % de la pantalla y el
  * lienzo se encaja en el hueco de encima (los cambios se ven en vivo).
  *
  * El asa y la cabecera se arrastran: hacia abajo cierran la hoja. Las hojas
@@ -128,14 +128,14 @@ public abstract class Hoja {
         scroll.requestLayout();
     }
 
-    /** Botón extra en la cabecera, junto al ✕. */
+    /** Botón extra en la cabecera, junto al botón de cierre. */
     protected void botonCabecera(View v) {
         cab.addView(v, cab.getChildCount() - 1);
     }
 
     /**
      * Hace la hoja desplegable: lo que se añadió a {@link #contenido} desde la
-     * posición {@code desde} solo se ve desplegada. El botón «Más ▴» va al final
+     * posición {@code desde} solo se ve desplegada. El botón «Más» va al final
      * de {@code filaBoton} o, si es null, en una fila propia antes de las opciones.
      */
     protected void desplegable(String claveEstado, int desde, LinearLayout filaBoton) {
@@ -200,7 +200,7 @@ public abstract class Hoja {
     private void ponerDesplegada(boolean si) {
         desplegada = si;
         extras.setVisibility(si ? View.VISIBLE : View.GONE);
-        botonMas.setText(enFila ? (si ? "Menos ▾" : "Más ▴") : (si ? "Menos opciones ▾" : "Más opciones ▴"));
+        botonMas.setText(enFila ? (si ? "Menos" : "Más") : (si ? "Menos opciones" : "Más opciones"));
         botonMas.setContentDescription(si ? "Menos opciones" : "Más opciones");
         alDesplegar(si);
     }

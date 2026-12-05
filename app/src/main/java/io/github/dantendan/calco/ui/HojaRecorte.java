@@ -31,7 +31,7 @@ public final class HojaRecorte extends Hoja {
             "No: la imagen se queda con todo su fondo.",
             "Suave: solo papel o fondo casi liso; respeta las zonas claras del dibujo.",
             "Normal: el fondo y los bordes del papel. Va bien con la mayoría de dibujos.",
-            "Fuerte: también sombras y manchas; puede comerse zonas claras, retócalo con Pincel › Restaurar."
+            "Fuerte: también sombras y manchas; puede comerse zonas claras, retócalo con la opción Restaurar del pincel."
     };
     private static final String EXPLICA_PERSONALIZADO = "Personalizado: tolerancia y suavizado a tu gusto.";
 
@@ -75,7 +75,7 @@ public final class HojaRecorte extends Hoja {
 
         // Lo que sigue solo se ve con la hoja desplegada.
         int desde = contenido.getChildCount();
-        ajusteFino = Tema.texto(c, "Ajuste fino ▸", 14f, Tema.TURQUESA);
+        ajusteFino = Tema.texto(c, "Ajuste fino", 14f, Tema.TURQUESA);
         ajusteFino.setTypeface(Tema.medio());
         ajusteFino.setMinHeight(dp(44));
         ajusteFino.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -257,7 +257,7 @@ public final class HojaRecorte extends Hoja {
 
     private void plegar(boolean abrir) {
         fino.setVisibility(abrir ? View.VISIBLE : View.GONE);
-        ajusteFino.setText(abrir ? "Ajuste fino ▾" : "Ajuste fino ▸");
+        ajusteFino.setText(abrir ? "Ocultar ajuste fino" : "Ajuste fino");
     }
 
     @Override

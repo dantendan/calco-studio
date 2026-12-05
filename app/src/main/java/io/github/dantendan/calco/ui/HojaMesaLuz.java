@@ -73,7 +73,7 @@ public final class HojaMesaLuz extends Hoja {
             m.tamanoReal = true;
             cambio();
         });
-        botonCalibrar = Tema.texto(c, "Calibrar la regla ▸", 14f, Tema.TURQUESA);
+        botonCalibrar = Tema.texto(c, "Calibrar la regla", 14f, Tema.TURQUESA);
         botonCalibrar.setTypeface(Tema.medio());
         botonCalibrar.setMinHeight(dp(44));
         botonCalibrar.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -184,7 +184,7 @@ public final class HojaMesaLuz extends Hoja {
         for (int i = 0; i < presets.length; i++) {
             Tema.marcarFicha(c, presets[i], m.tamanoReal && Math.abs(m.cm - ajustarAPapel(MesaLuz.MEDIDAS_PRESET[i])) < 0.05f);
         }
-        botonCalibrar.setText(regla ? "Calibrar la regla ▾" : "Calibrar la regla ▸");
+        botonCalibrar.setText(regla ? "Ocultar la regla" : "Calibrar la regla");
         calibrar.setVisibility(regla ? View.VISIBLE : View.GONE);
         ajusteRegla.poner(Math.round(m.calibracion * 1000f));
         for (int i = 0; i < papeles.length; i++) Tema.marcarFicha(c, papeles[i], m.partes && m.papel == i);

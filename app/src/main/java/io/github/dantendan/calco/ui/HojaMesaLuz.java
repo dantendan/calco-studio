@@ -31,20 +31,21 @@ public final class HojaMesaLuz extends Hoja {
     private final TextView infoPartes;
     private boolean sincronizando;
     private boolean regla;
+    private boolean conPrevia;
 
     public HojaMesaLuz(Anfitrion anfitrion) {
         super(anfitrion, "Mesa de luz", R.drawable.ic_mesa_luz);
         MesaLuz m = a.mesa();
         brillo = new Tema.Deslizador(c, "Brillo al bloquear", 10, 100, " %", v -> {
             m.brillo = v;
-            a.previaMesa(true);
+            mostrarPrevia();
         }, () -> m.guardar());
         contenido.addView(brillo.vista);
         contenido.addView(Tema.seccion(c, "Temperatura de color"));
         temperaturas = Tema.filaFichas(c, contenido, MesaLuz.TEMPERATURAS, i -> {
             m.temperatura = i;
             m.guardar();
-            a.previaMesa(true);
+            mostrarPrevia();
             sincronizar();
         });
         LinearLayout f = fila();
@@ -157,17 +158,31 @@ public final class HojaMesaLuz extends Hoja {
     /** Al compactar, la regla de calibrar (que queda plegada) se quita. */
     @Override
     protected void alDesplegar(boolean si) {
-        if (!si && regla) {
-            regla = false;
-            a.lienzo().setRegla(false);
-            sincronizar();
-        }
+        if (!si) cancelarTemporal();
     }
 
     @Override
-    public void alCerrar() {
-        a.previaMesa(false);
+    public boolean cancelarTemporal() {
+        if (!regla) return false;
+        regla = false;
         a.lienzo().setRegla(false);
+        sincronizar();
+        return true;
+    }
+
+    @Override
+    protected void alMostrar() {
+        if (conPrevia) a.previaMesa(true);
+    }
+
+    @Override
+    protected void alOcultar() {
+        if (conPrevia) a.previaMesa(false);
+    }
+
+    private void mostrarPrevia() {
+        conPrevia = true;
+        a.previaMesa(true);
     }
 
     @Override

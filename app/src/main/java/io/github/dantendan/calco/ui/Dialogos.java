@@ -1,15 +1,23 @@
 package io.github.dantendan.calco.ui;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.text.InputType;
+import android.view.Gravity;
+import android.view.Window;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.TextView;
 
 import java.util.function.Consumer;
 
-/** Diálogos sencillos con el tema oscuro del sistema (sin dependencias). */
+/** Diálogos de Calco Studio sin dependencias externas. */
 public final class Dialogos {
 
     private Dialogos() {
@@ -47,6 +55,70 @@ public final class Dialogos {
         builder(c).setTitle(titulo).setMessage(mensaje)
                 .setPositiveButton(accion, (di, w) -> si.run())
                 .setNegativeButton("Cancelar", null).show();
+    }
+
+    public static void confirmarSalida(Context c, Runnable salir) {
+        Dialog dialogo = new Dialog(c, android.R.style.Theme_Material_Dialog_Alert);
+        dialogo.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialogo.setCanceledOnTouchOutside(true);
+        String pregunta = "¿Salir de Calco Studio?";
+        dialogo.setTitle(pregunta);
+
+        LinearLayout panel = new LinearLayout(c);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int margen = Tema.dp(c, 24);
+        panel.setPadding(margen, margen, margen, Tema.dp(c, 20));
+        TextView titulo = Tema.texto(c, pregunta, 24f, Tema.CREMA);
+        titulo.setTypeface(Tema.fuenteTitulo(c));
+        panel.addView(titulo);
+        TextView mensaje = Tema.texto(c, "Lo que no hayas exportado se perderá.", 16f, Tema.SUAVE);
+        mensaje.setPadding(0, Tema.dp(c, 10), 0, Tema.dp(c, 20));
+        panel.addView(mensaje);
+
+        LinearLayout botones = new LinearLayout(c);
+        botones.setGravity(Gravity.CENTER_VERTICAL);
+        Button seguir = botonSalida(c, "Seguir editando", Tema.TURQUESA, Tema.SOBRE_COLOR);
+        seguir.setOnClickListener(v -> dialogo.dismiss());
+        seguir.setFocusableInTouchMode(true);
+        botones.addView(seguir, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        Button confirmar = botonSalida(c, "Salir", 0, Tema.NARANJA);
+        confirmar.setOnClickListener(v -> {
+            dialogo.dismiss();
+            salir.run();
+        });
+        LinearLayout.LayoutParams accion = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        accion.leftMargin = Tema.dp(c, 8);
+        botones.addView(confirmar, accion);
+        panel.addView(botones);
+
+        ScrollView scroll = new ScrollView(c);
+        scroll.setBackground(Tema.redondo(Tema.PANEL, Tema.dp(c, 24)));
+        scroll.setClipToOutline(true);
+        scroll.addView(panel);
+        dialogo.setContentView(scroll);
+        dialogo.setOnShowListener(d -> seguir.requestFocus());
+        dialogo.show();
+        Window ventana = dialogo.getWindow();
+        ventana.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        int disponible = c.getResources().getConfiguration().screenWidthDp;
+        ventana.setLayout(Tema.dp(c, Math.min(420, disponible - 32)), LinearLayout.LayoutParams.WRAP_CONTENT);
+    }
+
+    private static Button botonSalida(Context c, String texto, int fondo, int tinta) {
+        Button b = new Button(c);
+        b.setText(texto);
+        b.setAllCaps(false);
+        b.setTextColor(tinta);
+        b.setTextSize(15f);
+        b.setTypeface(Tema.medio());
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(Tema.dp(c, 48));
+        b.setPadding(Tema.dp(c, 14), Tema.dp(c, 8), Tema.dp(c, 14), Tema.dp(c, 8));
+        b.setBackground(Tema.onda(c, fondo, Tema.dp(c, 24)));
+        b.setStateListAnimator(null);
+        return b;
     }
 
     public static void elegir(Context c, String titulo, String[] opciones, Consumer<Integer> hecho) {

@@ -38,7 +38,7 @@ Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
 - **Color.** Saturación, contraste, brillo e invertir colores; fondo blanco, negro o gris.
 - **Exportar.** Vista previa y formato PNG, PNG transparente, JPG o **sticker para WhatsApp** (512×512 WebP de hasta 100 KB, recortado al dibujo y con contorno blanco opcional). Guarda en la galería, **comparte** con cualquier app o añade el sticker a WhatsApp. El modo Sticker guarda y comparte en WebP. Si la imagen aún tiene fondo, la hoja lo avisa y lo quita con un toque.
 - **Mis stickers.** Hasta 10 paquetes de 30 stickers: crea, renombra y borra paquetes, elige de 1 a 3 emojis por sticker, borra los que sobren y añade cada paquete a WhatsApp por separado.
-- **Fácil de usar.** Barra superior fija, herramientas abajo que cambian según lo que tengas seleccionado, paneles que dejan ver el resultado en vivo y pistas breves la primera vez e iconos propios en toda la interfaz. Al abrir un panel, el lienzo **se recoloca solo** para que la imagen entera quepa encima (y vuelve a su sitio al cerrarlo); con el panel abierto puedes seguir haciendo zoom con dos dedos. Los paneles se cierran arrastrando el asa hacia abajo, y los más largos (Quitar fondo, Mesa de luz y Collage automático) se abren **compactos**, con lo esencial: arrastra el asa hacia arriba o toca «Más» para ver todas las opciones. En «Quitar fondo», **mantén pulsado «Original»** para comparar el recorte con la imagen tal cual.
+- **Fácil de usar.** Barra superior fija, herramientas abajo que cambian según lo que tengas seleccionado, paneles que dejan ver el resultado en vivo y pistas breves la primera vez e iconos propios en toda la interfaz. Al abrir un panel, el lienzo **se recoloca solo** para que la imagen entera quepa encima (y vuelve a su sitio al cerrarlo); con el panel abierto puedes seguir haciendo zoom con dos dedos. El botón Atrás o el gesto del sistema vuelve al paso anterior. Los paneles se cierran arrastrando el asa hacia abajo, y los más largos (Quitar fondo, Mesa de luz y Collage automático) se abren **compactos**, con lo esencial: arrastra el asa hacia arriba o toca «Más» para ver todas las opciones. En «Quitar fondo», **mantén pulsado «Original»** para comparar el recorte con la imagen tal cual.
 - **Abre desde otras apps** con «Compartir» o «Abrir con».
 
 ## Instalar
@@ -84,7 +84,8 @@ El icono se regenera con `python3 herramientas/icono.py` (necesita Pillow).
 
 ## Hoja de ruta
 
-- **1.6 (esta versión).** Iconos propios en toda la app y emojis vectoriales de alta resolución.
+- **1.6.1 (esta versión).** El botón Atrás vuelve al paso anterior en vez de cerrar la app.
+- **1.6.** Iconos propios en toda la app y emojis vectoriales de alta resolución.
 - 1.5.1: el lienzo ya no queda tapado por los paneles, paneles compactos y desplegables, comparar con la original al quitar el fondo.
 - 1.5: collages con plantillas, modo automático y Sorpréndeme, inicio por modos con recientes, mesa de luz avanzada (rejilla configurable, tamaño real con calibración, calcar por partes, brillo y temperatura), «Ver sobre» al quitar el fondo, color de las franjas de meme.
 - 1.4: texto y memes, emojis, lienzo con proporciones y márgenes, contorno y sombra, quitar el fondo por niveles (ya no es automático), lazo y pincel, varios paquetes de stickers con «Mis stickers», giro con imán.

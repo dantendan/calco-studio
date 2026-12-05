@@ -2,6 +2,8 @@ package io.github.dantendan.calco;
 
 import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
+import android.annotation.SuppressLint;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Intent;
@@ -26,21 +28,24 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 
 import io.github.dantendan.calco.ui.Anfitrion;
 import io.github.dantendan.calco.ui.Avisos;
 import io.github.dantendan.calco.ui.BarraInferior;
 import io.github.dantendan.calco.ui.BarraSuperior;
+import io.github.dantendan.calco.ui.Dialogos;
 import io.github.dantendan.calco.ui.Hoja;
 import io.github.dantendan.calco.ui.HojaAnadir;
 import io.github.dantendan.calco.ui.HojaAuto;
-import io.github.dantendan.calco.ui.HojaColorFranja;
 import io.github.dantendan.calco.ui.HojaExportar;
 import io.github.dantendan.calco.ui.HojaHueco;
 import io.github.dantendan.calco.ui.HojaMeme;
@@ -71,6 +76,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private BarraInferior barraInf;
     private FrameLayout hojaContenedor;
     private Hoja hoja;
+    private final Deque<Hoja> hojasAnteriores = new ArrayDeque<>();
+    private OnBackInvokedCallback callbackAtras;
     private View emptyView;
     private Inicio inicio;
     private MesaLuz mesa;
@@ -98,7 +105,6 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private int pincelModo = ImageEngine.PINCEL_BORRAR;
 
     private boolean locked;
-    private boolean varita;
     private boolean destroyed;
     private boolean volumeUpHeld;
     private boolean volumeDownHeld;
@@ -141,7 +147,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 insetBottom = i.bottom;
                 insetLeft = i.left;
                 insetRight = i.right;
-                insetIme = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                insetIme = insets.isVisible(WindowInsets.Type.ime())
+                        ? insets.getInsets(WindowInsets.Type.ime()).bottom : 0;
             } else {
                 insetTop = insets.getSystemWindowInsetTop();
                 insetBottom = insets.getStableInsetBottom();
@@ -399,24 +406,11 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         barraSup.ponerModo(modo);
         barraSup.actualizar(editor);
         barraInf.actualizar(editor);
-        if (hoja != null && hoja.requiereCollage() && editor.collageSeleccionado() == null) cerrarHoja();
-        if (hoja instanceof HojaColorFranja
-                && (editor.seleccionada() == null || !Editor.esFranja(editor.seleccionada()))) {
-            cerrarHoja();
-        }
-        Layer ch = tracing.capaHueco();
-        if (ch != null && (!editor.documento().layers.contains(ch) || ch != editor.seleccionada()
-                || !tracing.huecoValido())) {
-            tracing.setHuecoEditado(null, -1);
-            if (hoja instanceof HojaHueco) cerrarHoja();
-        }
+        if (hoja != null && !hoja.disponible()) cerrarHoja();
         if (herramienta != TracingView.SIN_HERRAMIENTA && editor.seleccionada() == null) {
             herramienta(TracingView.SIN_HERRAMIENTA);
         }
-        if (hoja != null) {
-            if (hoja.requiereCapa() && editor.seleccionada() == null) cerrarHoja();
-            else hoja.sincronizar();
-        }
+        if (hoja != null) hoja.sincronizar();
         boolean verInicio = editor.vacio() && !locked;
         if (verInicio && emptyView.getVisibility() != View.VISIBLE) {
             inicio.refrescarRecientes();
@@ -434,6 +428,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         // Con la hoja de Exportar abierta se ve el resultado tal cual, sin marco.
         tracing.setMarcoVisible(!(hoja instanceof HojaExportar));
         actualizarRelleno();
+        actualizarCallbackAtras();
     }
 
     @Override
@@ -495,7 +490,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             aviso("No hay ninguna capa visible", null, null);
             return;
         }
-        abrirHoja(new HojaExportar(this, exportador));
+        abrirHojaPrincipal(new HojaExportar(this, exportador));
     }
 
     @Override
@@ -505,50 +500,95 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             cerrarHoja();
             return;
         }
-        abrirHoja(new PanelCapas(this));
+        abrirHojaPrincipal(new PanelCapas(this));
         if (editor.numCapas() > 1) {
             pista("reordenar", "Arrastra el asa para cambiar el orden de las capas");
         }
     }
 
+    /** Las acciones de la barra superior empiezan una navegación nueva. */
+    private void abrirHojaPrincipal(Hoja nueva) {
+        descartarHojas();
+        ponerHerramienta(TracingView.SIN_HERRAMIENTA);
+        mostrarHoja(nueva, true);
+        alCambiar();
+    }
+
     @Override
     public void abrirHoja(Hoja nueva) {
-        if (locked) return;
-        if (nueva.requiereCapa() && editor.seleccionada() == null) return;
-        if (herramienta != TracingView.SIN_HERRAMIENTA) herramienta(TracingView.SIN_HERRAMIENTA);
-        quitarHoja();
+        if (locked || !nueva.disponible()) return;
+        if (herramienta != TracingView.SIN_HERRAMIENTA) {
+            ponerHerramienta(TracingView.SIN_HERRAMIENTA);
+            restaurarHoja(false);
+        }
+        suspenderHoja();
+        mostrarHoja(nueva, true);
+        alCambiar();
+    }
+
+    private void mostrarHoja(Hoja nueva, boolean animar) {
         hoja = nueva;
         avisos.ocultar();
         limitarHoja();
-        hoja.sincronizar();
-        hojaContenedor.addView(hoja.vista, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        hoja.vista.setTranslationY(dp(260));
-        hoja.vista.animate().translationY(0).setDuration(200)
-                .setInterpolator(new DecelerateInterpolator()).start();
-        alCambiar();
+        hojaContenedor.addView(nueva.vista, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
+        nueva.mostrar();
+        nueva.vista.setTranslationY(animar ? dp(260) : 0f);
+        if (animar) {
+            nueva.vista.animate().translationY(0f).setDuration(200)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+    }
+
+    private void suspenderHoja() {
+        if (hoja == null) return;
+        Hoja anterior = hoja;
+        hoja = null;
+        ocultarTeclado();
+        anterior.ocultar();
+        anterior.vista.animate().cancel();
+        hojaContenedor.removeView(anterior.vista);
+        hojasAnteriores.push(anterior);
+    }
+
+    private void restaurarHoja(boolean animar) {
+        while (!hojasAnteriores.isEmpty()) {
+            Hoja anterior = hojasAnteriores.pop();
+            if (anterior.disponible()) {
+                mostrarHoja(anterior, animar);
+                return;
+            }
+            anterior.alCerrar();
+        }
     }
 
     @Override
     public void cerrarHoja() {
         if (hoja == null) return;
         ocultarTeclado();
-        Hoja h = hoja;
+        Hoja saliente = hoja;
         hoja = null;
-        h.alCerrar();
-        h.vista.animate().translationY(h.vista.getHeight()).setDuration(160)
+        saliente.ocultar();
+        restaurarHoja(false);
+        saliente.alCerrar();
+        saliente.vista.bringToFront();
+        saliente.vista.animate().translationY(saliente.vista.getHeight()).setDuration(160)
                 .setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> hojaContenedor.removeView(h.vista)).start();
+                .withEndAction(() -> hojaContenedor.removeView(saliente.vista)).start();
         alCambiar();
     }
 
-    private void quitarHoja() {
-        if (hoja == null) return;
-        ocultarTeclado();
-        hoja.alCerrar();
-        hoja.vista.animate().cancel();
+    private void descartarHojas() {
+        if (hoja != null) {
+            Hoja saliente = hoja;
+            hoja = null;
+            ocultarTeclado();
+            saliente.ocultar();
+            saliente.vista.animate().cancel();
+            saliente.alCerrar();
+        }
         hojaContenedor.removeAllViews();
-        hoja = null;
+        while (!hojasAnteriores.isEmpty()) hojasAnteriores.pop().alCerrar();
     }
 
     @Override
@@ -558,20 +598,25 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
 
     @Override
     public void herramienta(int h) {
-        // Se apunta antes de cerrar la hoja: la vista previa sigue con la herramienta.
-        herramientaDesdeRecorte = h != TracingView.SIN_HERRAMIENTA
-                && (hoja instanceof HojaRecorte || (herramienta != TracingView.SIN_HERRAMIENTA && herramientaDesdeRecorte));
-        boolean si = h != TracingView.SIN_HERRAMIENTA;
-        if (si && (locked || editor.seleccionada() == null)) return;
-        if (si) quitarHoja();
-        herramienta = h;
-        varita = si;
-        tracing.setHerramienta(h);
-        rellenarPildora();
-        pildora.setVisibility(si ? View.VISIBLE : View.GONE);
+        if (h == herramienta) return;
+        boolean activa = h != TracingView.SIN_HERRAMIENTA;
+        if (activa && (locked || editor.seleccionada() == null)) return;
+        if (activa && hoja != null) suspenderHoja();
+        ponerHerramienta(h);
+        if (!activa) restaurarHoja(true);
         if (h == TracingView.LAZO) pista("lazo", "Rodea con el dedo la zona: conserva o borra lo de dentro");
         if (h == TracingView.PINCEL) pista("pincel", "Pinta para borrar; «Restaurar» devuelve lo borrado");
         alCambiar();
+    }
+
+    private void ponerHerramienta(int h) {
+        if (h == herramienta) return;
+        herramienta = h;
+        boolean activa = h != TracingView.SIN_HERRAMIENTA;
+        herramientaDesdeRecorte = activa && hojasAnteriores.peek() instanceof HojaRecorte;
+        tracing.setHerramienta(h);
+        rellenarPildora();
+        pildora.setVisibility(activa ? View.VISIBLE : View.GONE);
     }
 
     @Override
@@ -822,7 +867,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             aviso("No hay ninguna capa visible", null, null);
             return;
         }
-        abrirHoja(new HojaExportar(this, exportador, formato));
+        abrirHojaPrincipal(new HojaExportar(this, exportador, formato));
     }
 
     @Override
@@ -1055,13 +1100,12 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     public void editarHueco(int hueco) {
         Layer l = editor.collageSeleccionado();
         if (l == null || locked) return;
-        tracing.setHuecoEditado(l, hueco);
-        abrirHoja(new HojaHueco(this, hueco));
+        if (hoja instanceof HojaHueco) cerrarHoja();
+        abrirHoja(new HojaHueco(this, l, hueco));
     }
 
     @Override
     public void salirHueco() {
-        tracing.setHuecoEditado(null, -1);
         if (hoja instanceof HojaHueco) cerrarHoja();
     }
 
@@ -1247,8 +1291,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             aviso("Abre una imagen primero", null, null);
             return;
         }
-        quitarHoja();
-        if (herramienta != TracingView.SIN_HERRAMIENTA) herramienta(TracingView.SIN_HERRAMIENTA);
+        descartarHojas();
+        ponerHerramienta(TracingView.SIN_HERRAMIENTA);
         // Sin hoja: el lienzo vuelve a su vista (setLocked termina la animación al instante).
         actualizarRelleno();
         avisos.ocultarTodo();
@@ -1268,12 +1312,17 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 : "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos.");
         actualizarParte(false);
 
+        mostrarPistaBloqueo(4200);
+        actualizarCallbackAtras();
+        enterImmersive();
+    }
+
+    private void mostrarPistaBloqueo(long tiempoVisible) {
         lockHint.animate().cancel();
         lockHint.setAlpha(1f);
         lockHint.setVisibility(View.VISIBLE);
-        lockHint.animate().alpha(0f).setStartDelay(4200).setDuration(700)
+        lockHint.animate().alpha(0f).setStartDelay(tiempoVisible).setDuration(700)
                 .withEndAction(() -> lockHint.setVisibility(View.GONE)).start();
-        enterImmersive();
     }
 
     private void unlockScreen() {
@@ -1349,6 +1398,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     }
 
     @Override
+    @SuppressLint("GestureBackNavigation") // Deja pasar ATRÁS al despacho del sistema.
     public boolean dispatchKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
         boolean isVolume = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN;
@@ -1383,32 +1433,65 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
                 }
                 return true;
             }
-            // Ninguna otra tecla saca del bloqueo ni llega a la interfaz.
-            return true;
+            // ATRÁS se procesa por la misma ruta que el gesto del sistema.
+            if (code != KeyEvent.KEYCODE_BACK) return true;
         }
         return super.dispatchKeyEvent(event);
     }
 
+    private void actualizarCallbackAtras() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registrarAtrasPredictivo(!destroyed && (locked || hoja != null
+                    || herramienta != TracingView.SIN_HERRAMIENTA || !editor.vacio()));
+        }
+    }
+
+    @TargetApi(Build.VERSION_CODES.TIRAMISU)
+    private void registrarAtrasPredictivo(boolean interceptar) {
+        if (interceptar && callbackAtras == null) {
+            callbackAtras = this::volverAtras;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, callbackAtras);
+        } else if (!interceptar && callbackAtras != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callbackAtras);
+            callbackAtras = null;
+        }
+    }
+
     @Override
+    @SuppressLint("GestureBackNavigation") // Compatibilidad con API 26–32.
     public void onBackPressed() {
-        if (locked) return;
-        if (hoja != null) {
-            if (hoja instanceof HojaHueco) {
-                salirHueco();
+        volverAtras();
+    }
+
+    private void volverAtras() {
+        // El teclado recibe ATRÁS primero. Si todavía está visible, solo se oculta.
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null && insets.isVisible(WindowInsets.Type.ime())) {
+                WindowInsetsController controlador = getWindow().getInsetsController();
+                if (controlador != null) controlador.hide(WindowInsets.Type.ime());
                 return;
             }
-            cerrarHoja();
+        } else if (insetIme > 0) {
+            ocultarTeclado();
             return;
         }
-        if (herramienta != TracingView.SIN_HERRAMIENTA) {
+        if (locked) {
+            mostrarPistaBloqueo(2000);
+        } else if (herramienta != TracingView.SIN_HERRAMIENTA) {
             herramienta(TracingView.SIN_HERRAMIENTA);
-            return;
-        }
-        if (editor.seleccionada() != null) {
+        } else if (hoja != null) {
+            if (hoja.cancelarTemporal()) return;
+            if (hojasAnteriores.isEmpty() && hoja.desplegada()) hoja.desplegar(false);
+            else cerrarHoja();
+        } else if (editor.seleccionada() != null) {
             editor.seleccionar(-1);
-            return;
+        } else if (!editor.vacio()) {
+            Dialogos.confirmarSalida(this, this::finish);
+        } else {
+            super.onBackPressed();
         }
-        super.onBackPressed();
     }
 
     @Override
@@ -1448,9 +1531,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     protected void onPause() {
         super.onPause();
         soltarTeclasVolumen();
-        if (hoja instanceof io.github.dantendan.calco.ui.HojaRecorte) {
-            ((io.github.dantendan.calco.ui.HojaRecorte) hoja).soltarOriginal();
-        }
+        if (hoja instanceof HojaRecorte) hoja.cancelarTemporal();
+        tracing.setVerOriginal(false);
     }
 
     /**
@@ -1490,6 +1572,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     @Override
     protected void onDestroy() {
         destroyed = true;
+        actualizarCallbackAtras();
+        descartarHojas();
         editor.cerrar();
         exportador.liberar();
         super.onDestroy();

@@ -33,6 +33,7 @@ public abstract class Hoja {
     private final TextView titulo;
     private final LinearLayout cab;
     private final View zonaAsa;
+    private int desplazamiento;
 
     // Dos alturas (compacta y desplegada); clave == null si la hoja no se pliega.
     private String clave;
@@ -112,6 +113,34 @@ public abstract class Hoja {
     /** Hojas del collage: se cierran si el collage deja de estar seleccionado. */
     public boolean requiereCollage() {
         return false;
+    }
+
+    /** Comprueba que la hoja todavía puede operar sobre el documento. */
+    public boolean disponible() {
+        return (!requiereCapa() || ed().seleccionada() != null)
+                && (!requiereCollage() || ed().collageSeleccionado() != null);
+    }
+
+    /** Cancela una vista previa o un modo de la hoja antes de navegar. */
+    public boolean cancelarTemporal() {
+        return false;
+    }
+
+    public final void mostrar() {
+        scroll.desplazamientoPendiente = desplazamiento;
+        alMostrar();
+    }
+
+    public final void ocultar() {
+        desplazamiento = scroll.getScrollY();
+        cancelarTemporal();
+        alOcultar();
+    }
+
+    protected void alMostrar() {
+    }
+
+    protected void alOcultar() {
     }
 
     public void alCerrar() {
@@ -301,9 +330,19 @@ public abstract class Hoja {
     /** ScrollView con altura máxima. */
     static final class Limitado extends ScrollView {
         int max = Integer.MAX_VALUE;
+        int desplazamientoPendiente = -1;
 
         Limitado(Context c) {
             super(c);
+        }
+
+        @Override
+        protected void onLayout(boolean cambio, int izq, int arriba, int der, int abajo) {
+            super.onLayout(cambio, izq, arriba, der, abajo);
+            if (desplazamientoPendiente >= 0) {
+                scrollTo(0, desplazamientoPendiente);
+                desplazamientoPendiente = -1;
+            }
         }
 
         @Override

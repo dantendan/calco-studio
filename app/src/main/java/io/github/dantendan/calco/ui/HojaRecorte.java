@@ -164,10 +164,11 @@ public final class HojaRecorte extends Hoja {
     private boolean viendoOriginal;
     private LinearLayout botonOriginal;
 
-    /** Si la app se va a segundo plano con «Original» pulsado, vuelve el recorte. */
-    public void soltarOriginal() {
-        if (viendoOriginal && botonOriginal != null) marcarOriginal(botonOriginal, false);
-        else a.lienzo().setVerOriginal(false);
+    @Override
+    public boolean cancelarTemporal() {
+        if (!viendoOriginal) return false;
+        marcarOriginal(botonOriginal, false);
+        return true;
     }
 
     private void marcarOriginal(LinearLayout b, boolean si) {
@@ -176,11 +177,6 @@ public final class HojaRecorte extends Hoja {
         int color = si ? Tema.NARANJA : Tema.TEXTO;
         ((android.widget.ImageView) b.getChildAt(0)).setImageTintList(android.content.res.ColorStateList.valueOf(color));
         ((TextView) b.getChildAt(1)).setTextColor(color);
-    }
-
-    @Override
-    public void alCerrar() {
-        a.lienzo().setVerOriginal(false);
     }
 
     // ------------------------------------------------------------------

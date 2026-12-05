@@ -504,7 +504,7 @@ public class TracingView extends View {
         invalidate();
     }
 
-    /** Tinte de color de la mesa de luz bloqueada (0 = neutro). */
+    /** Tinte de la mesa de luz, durante la vista previa y el bloqueo (0 = neutro). */
     public void setTinte(int color) {
         tinte = color;
         invalidate();
@@ -527,6 +527,11 @@ public class TracingView extends View {
 
     /** Herramienta de toque: varita, lazo o pincel (o ninguna). */
     public void setHerramienta(int h) {
+        if (herramienta != SIN_HERRAMIENTA && modo != NADA) {
+            // Si ATRÁS corta el gesto, el dedo que sigue en la pantalla no debe aplicar el trazo.
+            movido = true;
+            terminarGesto();
+        }
         herramienta = h;
         varita = h != SIN_HERRAMIENTA;
         trazando = false;
@@ -851,7 +856,7 @@ public class TracingView extends View {
                 dibujarTrazo(canvas);
             }
         }
-        if (locked && tinte != 0) canvas.drawColor(tinte);
+        if (tinte != 0) canvas.drawColor(tinte);
         if (regla && !locked) dibujarRegla(canvas);
         if (locked && desbloqueando) dibujarAnillo(canvas);
     }

@@ -26,10 +26,15 @@ public final class HojaStickers extends Hoja {
 
     private final LinearLayout cuerpo;
     private final List<Bitmap> miniaturas = new ArrayList<>();
-    private String abierto;
+    private final String paqueteId;
 
     public HojaStickers(Anfitrion anfitrion) {
+        this(anfitrion, null);
+    }
+
+    private HojaStickers(Anfitrion anfitrion, String paqueteId) {
         super(anfitrion, "Mis stickers", R.drawable.ic_sticker);
+        this.paqueteId = paqueteId;
         cuerpo = new LinearLayout(c);
         cuerpo.setOrientation(LinearLayout.VERTICAL);
         contenido.addView(cuerpo, new LinearLayout.LayoutParams(
@@ -38,22 +43,23 @@ public final class HojaStickers extends Hoja {
 
     @Override
     public void sincronizar() {
-        // El contenido solo cambia con las acciones de esta hoja.
-        if (cuerpo.getChildCount() == 0) pintar();
+        // El contenido solo cambia al entrar o al actuar sobre un paquete.
+    }
+
+    @Override
+    protected void alMostrar() {
+        pintar();
     }
 
     private void pintar() {
         liberarMiniaturas();
-        cuerpo.removeAllViews();
-        if (abierto != null) {
-            StickerManager.Paquete p = StickerManager.paquete(c, abierto);
-            if (p != null) {
-                pintarPaquete(p);
-                return;
-            }
-            abierto = null;
+        if (paqueteId == null) {
+            pintarLista();
+        } else {
+            StickerManager.Paquete paquete = StickerManager.paquete(c, paqueteId);
+            if (paquete != null) pintarPaquete(paquete);
+            else cuerpo.addView(Tema.texto(c, "El paquete ya no está disponible.", 14f, Tema.SUAVE));
         }
-        pintarLista();
     }
 
     // ------------------------------------------------------------------
@@ -90,10 +96,7 @@ public final class HojaStickers extends Hoja {
         r.setBackground(Tema.onda(c, Tema.PANEL2, dp(16)));
         r.setPadding(dp(10), dp(6), dp(2), dp(6));
         r.setContentDescription("Paquete " + p.nombre + ", " + p.propios.size() + " stickers");
-        r.setOnClickListener(v -> {
-            abierto = p.id;
-            pintar();
-        });
+        r.setOnClickListener(v -> a.abrirHoja(new HojaStickers(a, p.id)));
         ImageView mini = new ImageView(c);
         mini.setScaleType(ImageView.ScaleType.FIT_CENTER);
         Bitmap b = p.propios.isEmpty() ? null : cargar(p.id, p.propios.get(0).fichero, dp(44));
@@ -134,10 +137,7 @@ public final class HojaStickers extends Hoja {
         LinearLayout cab = new LinearLayout(c);
         cab.setOrientation(LinearLayout.HORIZONTAL);
         cab.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout volver = Tema.botonSecundario(c, 0, "‹ Paquetes", () -> {
-            abierto = null;
-            pintar();
-        });
+        LinearLayout volver = Tema.botonSecundario(c, 0, "‹ Paquetes", a::cerrarHoja);
         cab.addView(volver);
         View hueco = new View(c);
         cab.addView(hueco, new LinearLayout.LayoutParams(0, 1, 1f));

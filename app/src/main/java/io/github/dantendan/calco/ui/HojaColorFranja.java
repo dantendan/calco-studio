@@ -19,6 +19,11 @@ public final class HojaColorFranja extends Hoja {
     }
 
     @Override
+    public boolean disponible() {
+        return super.disponible() && Editor.esFranja(ed().seleccionada());
+    }
+
+    @Override
     public boolean requiereCapa() {
         return true;
     }

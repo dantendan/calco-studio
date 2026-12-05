@@ -1,12 +1,10 @@
 package io.github.dantendan.calco.ui;
 
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
 import android.view.Gravity;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
@@ -92,13 +90,21 @@ public final class HojaLicencias extends Hoja {
             a.aviso("No se pudo leer la licencia", null, null);
             return;
         }
-        ScrollView scroll = new ScrollView(c);
-        TextView texto = Tema.texto(c, licencia, 12f, Tema.TEXTO);
-        texto.setTypeface(Typeface.MONOSPACE);
-        texto.setPadding(dp(20), dp(12), dp(20), dp(12));
-        scroll.addView(texto);
-        new AlertDialog.Builder(c, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle(nombre).setView(scroll).setPositiveButton("Cerrar", null).show();
+        a.abrirHoja(new TextoLicencia(a, nombre, licencia));
+    }
+
+    private static final class TextoLicencia extends Hoja {
+        TextoLicencia(Anfitrion anfitrion, String nombre, String licencia) {
+            super(anfitrion, nombre, R.drawable.ic_licencias);
+            TextView texto = Tema.texto(c, licencia, 12f, Tema.TEXTO);
+            texto.setTypeface(Typeface.MONOSPACE);
+            texto.setTextIsSelectable(true);
+            contenido.addView(texto);
+        }
+
+        @Override
+        public void sincronizar() {
+        }
     }
 
     @Override

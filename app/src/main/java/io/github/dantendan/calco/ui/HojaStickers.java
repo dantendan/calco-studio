@@ -39,6 +39,11 @@ public final class HojaStickers extends Hoja {
 
     private final LinearLayout cuerpo;
     private final List<Bitmap> miniaturas = new ArrayList<>();
+    private final List<android.graphics.drawable.AnimatedImageDrawable> animadas = new ArrayList<>();
+    /** Celdas animadas por cargar: {ImageView, fichero}. */
+    private final List<Object[]> pendientes = new ArrayList<>();
+    /** Cambia al rehacer la hoja: las cargas de una versión vieja se descartan. */
+    private volatile int generacion;
     private final String paqueteId;
 
     public HojaStickers(Anfitrion anfitrion) {
@@ -162,6 +167,7 @@ public final class HojaStickers extends Hoja {
         String sub = p.soloLectura ? p.propios.size() + " stickers"
                 : p.propios.size() + "/" + StickerManager.MAX_STICKERS + " stickers"
                 + (p.publicable() && p.propios.size() < 3 ? " · con Punto de relleno" : "");
+        if (p.animado) sub += " · animados";
         if (p.importado && !p.autor.isEmpty()) sub += " · de " + p.autor;
         TextView st = Tema.texto(c, sub, 12.5f, Tema.SUAVE);
         st.setSingleLine(true);
@@ -242,8 +248,12 @@ public final class HojaStickers extends Hoja {
             celda.setPadding(dp(6), dp(6), dp(6), dp(6));
             ImageView iv = new ImageView(c);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            Bitmap b = s.relleno ? null : cargar(p.id, s.fichero, dp(72));
-            if (b != null) iv.setImageBitmap(b);
+            // Las animadas se decodifican en segundo plano (hasta 30 de 500 KB) y aparecen al estar listas.
+            boolean anim = p.animado && !s.relleno && android.os.Build.VERSION.SDK_INT >= 28;
+            if (anim) pendientes.add(new Object[]{iv, s.fichero});
+            Bitmap b = anim || s.relleno ? null : cargar(p.id, s.fichero, dp(72));
+            if (anim) iv.setImageDrawable(null);
+            else if (b != null) iv.setImageBitmap(b);
             else iv.setImageResource(s.fichero.contains("picaro") ? R.drawable.punto_picaro : R.drawable.punto_emocion);
             if (s.relleno) iv.setAlpha(0.45f);
             // La imagen arriba y los emojis en su propia línea debajo, sin tapar el texto del sticker.
@@ -271,6 +281,7 @@ public final class HojaStickers extends Hoja {
             g.addView(celda, lp);
         }
         cuerpo.addView(g);
+        cargarAnimadas(p.id);
     }
 
     // ------------------------------------------------------------------
@@ -338,6 +349,52 @@ public final class HojaStickers extends Hoja {
         }
         if (b != null) miniaturas.add(b);
         return b;
+    }
+
+    /** Decodifica en un hilo las miniaturas animadas pendientes (Android 9+) y las pone al estar listas. */
+    private void cargarAnimadas(String id) {
+        if (pendientes.isEmpty() || android.os.Build.VERSION.SDK_INT < 28) return;
+        final List<Object[]> lista = new ArrayList<>(pendientes);
+        pendientes.clear();
+        final int gen = generacion;
+        final int lado = dp(72);
+        final android.app.Activity act = a.actividad();
+        new Thread(() -> {
+            for (Object[] o : lista) {
+                if (gen != generacion) return;
+                android.graphics.drawable.Drawable d = animada(id, (String) o[1], lado);
+                act.runOnUiThread(() -> {
+                    if (gen != generacion) return;
+                    if (d == null) {
+                        // Si no se puede animar, al menos el primer fotograma (o Punto).
+                        Bitmap b = cargar(id, (String) o[1], lado);
+                        if (b != null) ((ImageView) o[0]).setImageBitmap(b);
+                        else ((ImageView) o[0]).setImageResource(R.drawable.punto_emocion);
+                        return;
+                    }
+                    ((ImageView) o[0]).setImageDrawable(d);
+                    if (d instanceof android.graphics.drawable.AnimatedImageDrawable) {
+                        ((android.graphics.drawable.AnimatedImageDrawable) d).start();
+                        animadas.add((android.graphics.drawable.AnimatedImageDrawable) d);
+                    }
+                });
+            }
+        }, "miniaturas-animadas").start();
+    }
+
+    /** Miniatura animada a tamaño reducido (Android 9+, fuera del hilo principal); null si no se puede. */
+    private android.graphics.drawable.Drawable animada(String id, String fichero, int lado) {
+        if (android.os.Build.VERSION.SDK_INT < 28) return null;
+        try (InputStream in = StickerManager.abrir(c, id, fichero)) {
+            if (in == null) return null;
+            byte[] datos = io.github.dantendan.calco.StickerManager.leerBytes(in, StickerManager.MAX_ANIMADO_BYTES);
+            android.graphics.ImageDecoder.Source src =
+                    android.graphics.ImageDecoder.createSource(java.nio.ByteBuffer.wrap(datos));
+            return android.graphics.ImageDecoder.decodeDrawable(src,
+                    (dec, info, s2) -> dec.setTargetSize(lado, lado));
+        } catch (Exception | OutOfMemoryError e) {
+            return null;
+        }
     }
 
     /** Compartir como .calcostickers. Los paquetes propios piden antes el nombre del autor. */
@@ -412,7 +469,13 @@ public final class HojaStickers extends Hoja {
 
     private void liberarMiniaturas() {
         // Las vistas viejas se quitan antes de reciclar sus bitmaps.
+        generacion++;
+        pendientes.clear();
         cuerpo.removeAllViews();
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            for (android.graphics.drawable.AnimatedImageDrawable d : animadas) d.stop();
+        }
+        animadas.clear();
         for (Bitmap b : miniaturas) b.recycle();
         miniaturas.clear();
     }

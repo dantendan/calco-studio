@@ -88,7 +88,7 @@ public class StickerContentProvider extends ContentProvider {
                 p.id, p.nombre, p.editor(), StickerManager.icono(), "", "",
                 "partida1guardada@gmail.com", WEB, WEB, WEB,
                 // +1 desde la 1.5: la marca cambió de nombre y WhatsApp debe refrescar el paquete.
-                String.valueOf(p.version + 1), 0, 0
+                String.valueOf(p.version + 1), 0, p.animado ? 1 : 0
         });
     }
 

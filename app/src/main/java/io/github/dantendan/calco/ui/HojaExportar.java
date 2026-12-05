@@ -13,6 +13,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import io.github.dantendan.calco.Animacion;
 import io.github.dantendan.calco.Document;
 import io.github.dantendan.calco.Exportador;
 import io.github.dantendan.calco.R;
@@ -49,6 +50,12 @@ public final class HojaExportar extends Hoja {
     private String paqueteId;
     private LinearLayout botonWhatsApp;
     private boolean creando;
+    /** Animación del sticker ({@link Animacion}); 0 = sin animación. */
+    private int animacion;
+    private final TextView[] fichasAnimacion = new TextView[Animacion.NOMBRES.length];
+    private android.animation.ValueAnimator animPrevia;
+    private int animPreviaTipo = Animacion.NINGUNA;
+    private boolean pausada;
     private boolean cerrada;
     private final LinearLayout guardarPrincipal;
     private final LinearLayout guardarSecundario;
@@ -143,6 +150,20 @@ public final class HojaExportar extends Hoja {
         });
         seccionSticker.addView(contorno);
 
+        // Animación: WhatsApp acepta stickers animados, pero en paquetes solo de animados.
+        seccionSticker.addView(Tema.seccion(c, "Animación"));
+        animacion = Math.max(0, Math.min(Animacion.NOMBRES.length - 1, prefs.getInt("stickerAnimacion", 0)));
+        String[] et = {"No", "Latido", "Salto", "Balanceo", "Temblor", "Brillo"};
+        TextView[] f1 = Tema.filaFichas(c, seccionSticker, new String[]{et[0], et[1], et[2]}, k -> elegirAnimacion(k));
+        TextView[] f2 = Tema.filaFichas(c, seccionSticker, new String[]{et[3], et[4], et[5]}, k -> elegirAnimacion(k + 3));
+        for (int i = 0; i < 3; i++) {
+            fichasAnimacion[i] = f1[i];
+            fichasAnimacion[i + 3] = f2[i];
+        }
+        for (int i = 0; i < fichasAnimacion.length; i++) {
+            fichasAnimacion[i].setContentDescription("Animación: " + Animacion.NOMBRES[i]);
+        }
+
         elegidos = Tema.seccion(c, "");
         seccionSticker.addView(elegidos);
         android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(c);
@@ -194,7 +215,9 @@ public final class HojaExportar extends Hoja {
             avisoFondo.setVisibility(ed().hayFondoSinQuitar() ? View.VISIBLE : View.GONE);
             pintarEmojis();
             pintarPaquete();
+            marcarAnimacion();
         }
+        animarPrevia();
         // Con Sticker el botón principal es «Añadir a WhatsApp» y «Guardar» pasa a secundario.
         guardarPrincipal.setVisibility(sticker ? View.GONE : View.VISIBLE);
         guardarSecundario.setVisibility(sticker ? View.VISIBLE : View.GONE);
@@ -345,31 +368,135 @@ public final class HojaExportar extends Hoja {
         pintarEmojis();
     }
 
+    /** Paquetes donde cabe el sticker: animados con animación, estáticos sin ella. */
+    private List<StickerManager.Paquete> compatibles() {
+        List<StickerManager.Paquete> out = new ArrayList<>();
+        for (StickerManager.Paquete p : StickerManager.paquetes(c)) {
+            if (p.animado == (animacion != Animacion.NINGUNA)) out.add(p);
+        }
+        return out;
+    }
+
+    private String nombreNuevo() {
+        return animacion != Animacion.NINGUNA ? "Mis stickers animados" : "Mis stickers";
+    }
+
+    private void elegirAnimacion(int k) {
+        animacion = k;
+        prefs.edit().putInt("stickerAnimacion", k).apply();
+        marcarAnimacion();
+        pintarPaquete();
+        animarPrevia();
+    }
+
+    private void marcarAnimacion() {
+        for (int i = 0; i < fichasAnimacion.length; i++) {
+            if (fichasAnimacion[i] != null) Tema.marcarFicha(c, fichasAnimacion[i], i == animacion);
+        }
+    }
+
+    /** Para la vista previa animada (hoja tapada por otra o app en segundo plano). */
+    public void pararPrevia() {
+        pausada = true;
+        animarPrevia();
+    }
+
+    /** La vuelve a mover al volver a verse. */
+    public void reanudarPrevia() {
+        pausada = false;
+        animarPrevia();
+    }
+
+    @Override
+    protected void alOcultar() {
+        pararPrevia();
+    }
+
+    @Override
+    protected void alMostrar() {
+        reanudarPrevia();
+    }
+
+    /** La vista previa se mueve como el sticker (el brillo se ve en el sticker final). */
+    private void animarPrevia() {
+        int deseado = formato == Exportador.STICKER && !cerrada && !pausada ? animacion : Animacion.NINGUNA;
+        if (deseado == animPreviaTipo && (animPrevia != null || deseado == Animacion.NINGUNA)) return;
+        animPreviaTipo = deseado;
+        if (animPrevia != null) {
+            animPrevia.cancel();
+            animPrevia = null;
+        }
+        vistaPrevia.setScaleX(1f);
+        vistaPrevia.setScaleY(1f);
+        vistaPrevia.setTranslationX(0f);
+        vistaPrevia.setTranslationY(0f);
+        vistaPrevia.setRotation(0f);
+        if (formato != Exportador.STICKER || animacion == Animacion.NINGUNA || animacion == Animacion.BRILLO
+                || cerrada) return;
+        final int tipo = animacion;
+        int total = 0;
+        for (int d : Animacion.duraciones(tipo)) total += d;
+        animPrevia = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animPrevia.setDuration(total);
+        animPrevia.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        animPrevia.setInterpolator(new android.view.animation.LinearInterpolator());
+        animPrevia.addUpdateListener(va -> {
+            float t = (float) va.getAnimatedValue();
+            float h = vistaPrevia.getHeight();
+            float w = vistaPrevia.getWidth();
+            vistaPrevia.setPivotX(w / 2f);
+            vistaPrevia.setPivotY(h / 2f);
+            switch (tipo) {
+                case Animacion.LATIDO: {
+                    float s = 1f + 0.07f * (float) Math.max(0, Math.sin(2 * Math.PI * t * 2)) * (t < 0.5f ? 1f : 0f);
+                    vistaPrevia.setScaleX(s);
+                    vistaPrevia.setScaleY(s);
+                    break;
+                }
+                case Animacion.SALTO:
+                    vistaPrevia.setTranslationY(-h * 0.09f * (float) Math.sin(Math.PI * t));
+                    break;
+                case Animacion.BALANCEO:
+                    vistaPrevia.setPivotY(h * 0.88f);
+                    vistaPrevia.setRotation((float) (9 * Math.sin(2 * Math.PI * t)));
+                    break;
+                case Animacion.TEMBLOR:
+                    vistaPrevia.setTranslationX((float) Math.sin(t * 50) * dp(3));
+                    vistaPrevia.setRotation((float) Math.cos(t * 37) * 2f);
+                    break;
+                default:
+                    break;
+            }
+        });
+        animPrevia.start();
+    }
+
     private StickerManager.Paquete paqueteActual() {
-        List<StickerManager.Paquete> ps = StickerManager.paquetes(c);
+        List<StickerManager.Paquete> ps = compatibles();
         for (StickerManager.Paquete p : ps) if (p.id.equals(paqueteId)) return p;
         return ps.isEmpty() ? null : ps.get(ps.size() - 1);
     }
 
     private void pintarPaquete() {
         StickerManager.Paquete p = paqueteActual();
-        paquete.setText(p == null ? "Nuevo: «Mis stickers»"
+        paquete.setText(p == null ? "Nuevo: «" + nombreNuevo() + "»"
                 : "«" + p.nombre + "» · " + p.propios.size() + "/" + StickerManager.MAX_STICKERS + "");
         paquete.setContentDescription("Paquete de destino: " + (p == null ? "nuevo" : p.nombre));
     }
 
     private void elegirPaquete() {
-        List<StickerManager.Paquete> ps = StickerManager.paquetes(c);
+        List<StickerManager.Paquete> ps = compatibles();
         String[] ops = new String[ps.size() + 1];
         for (int i = 0; i < ps.size(); i++) {
             ops[i] = ps.get(i).nombre + " (" + ps.get(i).propios.size() + "/" + StickerManager.MAX_STICKERS + ")";
         }
-        ops[ps.size()] = "Nuevo paquete…";
-        Dialogos.elegir(c, "Guardar en el paquete", ops, i -> {
+        ops[ps.size()] = animacion != Animacion.NINGUNA ? "Nuevo paquete animado…" : "Nuevo paquete…";
+        Dialogos.elegir(c, animacion != Animacion.NINGUNA ? "Guardar en el paquete animado" : "Guardar en el paquete",
+                ops, i -> {
             if (i < ps.size()) {
                 usarPaquete(ps.get(i).id);
             } else {
-                nuevoPaquete(ps.size());
+                nuevoPaquete(StickerManager.paquetes(c).size());
             }
         });
     }
@@ -379,9 +506,12 @@ public final class HojaExportar extends Hoja {
             a.aviso("Máximo " + StickerManager.MAX_PAQUETES + " paquetes. Borra alguno en «Mis stickers».", null, null);
             return;
         }
-        Dialogos.pedirTexto(c, "Nuevo paquete", n == 0 ? "Mis stickers" : "Mis stickers " + (n + 1), "Crear", nombre -> {
+        final boolean animado = animacion != Animacion.NINGUNA;
+        int iguales = compatibles().size();
+        Dialogos.pedirTexto(c, animado ? "Nuevo paquete animado" : "Nuevo paquete",
+                iguales == 0 ? nombreNuevo() : nombreNuevo() + " " + (iguales + 1), "Crear", nombre -> {
             try {
-                String id = StickerManager.crear(c, nombre);
+                String id = StickerManager.crear(c, nombre, animado);
                 if (id != null) usarPaquete(id);
             } catch (Exception e) {
                 a.aviso("No se pudo crear el paquete", null, null);
@@ -405,6 +535,7 @@ public final class HojaExportar extends Hoja {
         final String idElegido = p != null ? p.id : null;
         final boolean conContorno = contorno.isChecked();
         final String[] ems = emojis.toArray(new String[0]);
+        final int anim = animacion;
         ponerCreando(true);
         ed().componerSticker(composite -> {
             if (composite == null || a.actividad().isDestroyed()) {
@@ -413,21 +544,25 @@ public final class HojaExportar extends Hoja {
                 a.aviso("No se pudo crear el sticker", null, null);
                 return;
             }
-            guardarEnPaquete(idElegido, conContorno, ems, composite);
+            guardarEnPaquete(idElegido, conContorno, ems, composite, anim);
         });
     }
 
-    private void guardarEnPaquete(String idElegido, boolean conContorno, String[] ems, Bitmap composite) {
+    private void guardarEnPaquete(String idElegido, boolean conContorno, String[] ems, Bitmap composite,
+                                  int anim) {
         new Thread(() -> {
             String error = null;
             String id = idElegido;
             StickerManager.Paquete hecho = null;
             try {
-                if (id == null) id = StickerManager.crear(c, "Mis stickers");
+                if (id == null) {
+                    id = StickerManager.crear(c, anim != Animacion.NINGUNA ? "Mis stickers animados" : "Mis stickers",
+                            anim != Animacion.NINGUNA);
+                }
                 if (id == null) {
                     error = "No se pudo crear el paquete";
                 } else {
-                    StickerManager.anadir(c, id, composite, ems, conContorno);
+                    StickerManager.anadir(c, id, composite, ems, conContorno, anim);
                     hecho = StickerManager.paquete(c, id);
                 }
             } catch (OutOfMemoryError e) {
@@ -448,6 +583,8 @@ public final class HojaExportar extends Hoja {
                 }
                 if (!cerrada) usarPaquete(idFinal);
                 else prefs.edit().putString("paquete", idFinal).apply();
+                android.app.Activity act = a.actividad();
+                if (act.isFinishing() || act.isDestroyed()) return;
                 if (listo == null || !StickerManager.abrirWhatsApp(a.actividad(), listo)) {
                     a.aviso("Guardado en «" + (listo == null ? "Mis stickers" : listo.nombre)
                             + "». WhatsApp no está instalado", null, null);
@@ -468,6 +605,10 @@ public final class HojaExportar extends Hoja {
     @Override
     public void alCerrar() {
         cerrada = true;
+        if (animPrevia != null) {
+            animPrevia.cancel();
+            animPrevia = null;
+        }
         exportando = false;
         vistaPrevia.setImageDrawable(null);
         if (previa != null) {

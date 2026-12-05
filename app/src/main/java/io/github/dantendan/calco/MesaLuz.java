@@ -40,6 +40,8 @@ public final class MesaLuz {
     public int papel = 1;
     /** Factor de la regla de calibración (1 = lo que dice el sistema). */
     public float calibracion = 1f;
+    /** Salir del bloqueo también con dos dedos quietos 3 s (desactivado: se activa sin querer al calcar). */
+    public boolean desbloqueoTactil;
 
     private final SharedPreferences prefs;
 
@@ -58,11 +60,13 @@ public final class MesaLuz {
         cm = prefs.getFloat("cm", 15f);
         papel = prefs.getInt("papel", 1);
         calibracion = prefs.getFloat("calibracion", 1f);
+        desbloqueoTactil = prefs.getBoolean("desbloqueoTactil", false);
     }
 
     public void guardar() {
         prefs.edit()
                 .putBoolean("rejilla", rejilla)
+                .putBoolean("desbloqueoTactil", desbloqueoTactil)
                 .putBoolean("cuadrada", cuadrada)
                 .putInt("divisiones", divisiones)
                 .putInt("filas", filas)
@@ -94,6 +98,7 @@ public final class MesaLuz {
     /** Pasa la rejilla, el tamaño real y las partes al lienzo. */
     public void aplicar(TracingView v, DisplayMetrics dm) {
         v.setGridEnabled(rejilla);
+        v.setDesbloqueoTactil(desbloqueoTactil);
         v.setRejilla(cuadrada, divisiones, filas, columnas, color, grosor, diagonales);
         v.setPxPorCm(pxPorCm(dm));
         float[] p = MEDIDAS_PAPEL[Math.max(0, Math.min(MEDIDAS_PAPEL.length - 1, papel))];

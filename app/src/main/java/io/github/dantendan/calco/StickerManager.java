@@ -57,6 +57,8 @@ public final class StickerManager {
     private static final int SIZE = 512;
     private static final int TRAY_SIZE = 96;
     private static final int MAX_STICKER_BYTES = 100 * 1024;
+    /** Tope de WhatsApp para un sticker animado. */
+    public static final int MAX_ANIMADO_BYTES = 500 * 1024;
     private static final int MAX_TRAY_BYTES = 50 * 1024;
     /** Contorno blanco del sticker a 512 px, como recomienda WhatsApp. */
     private static final float CONTORNO_STICKER = 8f;
@@ -73,10 +75,10 @@ public final class StickerManager {
     private static final String TAG = "CalcoStickers";
 
     /** Paquetes de las mascotas de Partida 1: Guardada, dentro de la APK (assets/stickers/<id>/). */
-    public static final String[] MASCOTAS = {"m_punto", "m_kitsu", "m_raku", "m_gbo"};
+    public static final String[] MASCOTAS = {"m_punto", "m_kitsu", "m_raku", "m_gbo", "m_animados"};
     public static final String MARCA = "Partida 1: Guardada";
     private static final String ASSETS = "stickers";
-    /** Caché de los 4 paquetes de mascotas (inmutables: se leen una vez de la APK). */
+    /** Caché de los paquetes de mascotas (inmutables: se leen una vez de la APK). */
     private static List<Paquete> mascotasCache;
 
     private StickerManager() {
@@ -112,9 +114,12 @@ public final class StickerManager {
         public final boolean soloLectura;
         /** Llegó en un archivo compartido: se conserva el autor original. */
         public final boolean importado;
+        /** Paquete de stickers animados (WhatsApp no mezcla animados y estáticos). */
+        public final boolean animado;
 
         Paquete(String id, String nombre, int version, List<Sticker> propios, String autor, long creado,
-                boolean soloLectura, boolean importado) {
+                boolean soloLectura, boolean importado, boolean animado) {
+            this.animado = animado;
             this.id = id;
             this.nombre = nombre;
             this.version = version;
@@ -306,8 +311,13 @@ public final class StickerManager {
     // Cambios
     // ------------------------------------------------------------------
 
-    /** Crea un paquete vacío. Devuelve su id o null si ya hay 10. */
+    /** Crea un paquete vacío de stickers estáticos. Devuelve su id o null si ya hay 10. */
     public static String crear(Context c, String nombre) throws IOException {
+        return crear(c, nombre, false);
+    }
+
+    /** Crea un paquete vacío, de stickers animados o estáticos. Devuelve su id o null si ya hay 10. */
+    public static String crear(Context c, String nombre, boolean animado) throws IOException {
         synchronized (StickerManager.class) {
             migrar(c);
             List<String> ids = indice(c);
@@ -325,6 +335,7 @@ public final class StickerManager {
                 pack.put("nombre", limpiarNombre(nombre));
                 pack.put("version", 1);
                 pack.put("creado", OffsetDateTime.now().toString());
+                if (animado) pack.put("animado", true);
                 pack.put("stickers", new JSONArray());
             } catch (Exception e) {
                 throw new IOException(e);
@@ -415,16 +426,37 @@ public final class StickerManager {
      */
     public static void anadir(Context c, String id, Bitmap compuesto, String[] emojis, boolean contorno)
             throws Exception {
+        anadir(c, id, compuesto, emojis, contorno, Animacion.NINGUNA);
+    }
+
+    /** Igual, con una animación ({@link Animacion}); el paquete debe ser del mismo tipo. */
+    public static void anadir(Context c, String id, Bitmap compuesto, String[] emojis, boolean contorno,
+                              int animacion) throws Exception {
         if (compuesto == null) throw new IOException("sin imagen");
         if (emojis == null || emojis.length < 1 || emojis.length > 3) throw new IOException("elige de 1 a 3 emojis");
         int[] bounds = alphaBounds(compuesto);
         if (bounds == null) throw new IOException("el dibujo está vacío");
-        byte[] webp = renderSticker(compuesto, bounds, contorno);
+        boolean animado = animacion != Animacion.NINGUNA;
+        // El tipo se comprueba antes de generar (un sticker animado cuesta varios segundos).
+        synchronized (StickerManager.class) {
+            JSONObject previo = cargarPack(c, id);
+            if (previo != null && previo.optBoolean("animado", false) != animado) {
+                throw new IOException(animado ? "ese paquete es de stickers sin animación: elige uno animado"
+                        : "ese paquete es de stickers animados: elige uno sin animación");
+            }
+        }
+        byte[] webp = animado ? renderAnimado(compuesto, bounds, contorno, animacion)
+                : renderSticker(compuesto, bounds, contorno);
         if (webp == null) throw new IOException("no se pudo comprimir el sticker");
+        if (animado) prepararRellenosAnimados(c);
 
         synchronized (StickerManager.class) {
             JSONObject pack = cargarPack(c, id);
             if (pack == null) throw new IOException("ese paquete ya no existe");
+            if (pack.optBoolean("animado", false) != animado) {
+                throw new IOException(animado ? "ese paquete es de stickers sin animación: elige uno animado"
+                        : "ese paquete es de stickers animados: elige uno sin animación");
+            }
             JSONArray lista = pack.optJSONArray("stickers");
             if (lista == null) lista = new JSONArray();
             if (lista.length() >= MAX_STICKERS) {
@@ -601,7 +633,8 @@ public final class StickerManager {
         // Un importado sin fecha se queda sin ella (su id es de cuando se importó, no de cuando se creó).
         if (creado == 0 && !o.optBoolean("importado", false)) creado = creadoDeducido(id, propios);
         return new Paquete(id, o.optString("nombre", "Calco"), o.optInt("version", 1), propios,
-                limpiarAutor(o.optString("autor", "")), creado, soloLectura, o.optBoolean("importado", false));
+                limpiarAutor(o.optString("autor", "")), creado, soloLectura, o.optBoolean("importado", false),
+                o.optBoolean("animado", false));
     }
 
     /** De 1 a 3 emojis cortos; si no hay ninguno válido, 🎨. */
@@ -677,6 +710,10 @@ public final class StickerManager {
         return s;
     }
 
+    public static byte[] leerBytes(InputStream in, int max) throws IOException {
+        return leerTodo(in, max);
+    }
+
     static byte[] leerTodo(InputStream in, int max) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[16384];
@@ -731,8 +768,10 @@ public final class StickerManager {
      * medias. Devuelve el id; lanza una excepción con un mensaje legible si no cabe.
      */
     public static String guardarImportado(Context c, String nombre, String autor, long creado,
-                                          List<Entrante> stickers, byte[] tray) throws IOException {
+                                          List<Entrante> stickers, byte[] tray, boolean animado)
+            throws IOException {
         if (stickers.isEmpty()) throw new IOException("el paquete no tiene stickers válidos");
+        if (animado && stickers.size() < MIN_STICKERS) prepararRellenosAnimados(c);
         synchronized (StickerManager.class) {
             migrar(c);
             File raiz = raiz(c);
@@ -778,6 +817,7 @@ public final class StickerManager {
                             .toOffsetDateTime().toString());
                 }
                 pack.put("importado", true);
+                if (animado) pack.put("animado", true);
                 pack.put("stickers", lista);
                 escribir(new File(tmp, "pack.json"), pack.toString().getBytes(StandardCharsets.UTF_8));
                 File dir = carpeta(c, id);
@@ -877,25 +917,71 @@ public final class StickerManager {
         }
     }
 
-    private static void asegurarRellenos(Context c, String id) {
+    private static void asegurarRellenos(Context c, String id, boolean animado) {
         File dir = carpeta(c, id);
         for (int k = 0; k < RELLENOS.length; k++) {
             File f = new File(dir, RELLENOS[k]);
             if (f.isFile() && f.length() > 0) continue;
-            try (InputStream in = c.getResources().openRawResource(RELLENO_RAW[k])) {
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                escribir(f, out.toByteArray());
-            } catch (Exception ignored) {
+            // En un paquete animado los rellenos de Punto también se mueven (preparados fuera del candado).
+            File cache = new File(new File(c.getFilesDir(), "rellenos_animados"), RELLENOS[k]);
+            if (animado && !cache.isFile()) continue;
+            try (InputStream in = animado ? new java.io.FileInputStream(cache)
+                    : c.getResources().openRawResource(RELLENO_RAW[k])) {
+                escribir(f, leerTodo(in, MAX_ANIMADO_BYTES));
+            } catch (Exception | OutOfMemoryError ignored) {
             }
         }
     }
 
+    /**
+     * Rellenos animados de Punto, generados una vez y guardados en la caché
+     * fuera del candado global (cuestan segundos). Dentro solo se copian.
+     */
+    static void prepararRellenosAnimados(Context c) {
+        synchronized (RELLENOS_ANIMADOS) {
+            File dir = new File(c.getFilesDir(), "rellenos_animados");
+            for (int k = 0; k < RELLENOS.length; k++) {
+                File f = new File(dir, RELLENOS[k]);
+                if (f.isFile() && f.length() > 0) continue;
+                try (InputStream in = c.getResources().openRawResource(RELLENO_RAW[k])) {
+                    byte[] datos = leerTodo(in, 1 << 20);
+                    Bitmap b = BitmapFactory.decodeByteArray(datos, 0, datos.length);
+                    if (b == null) continue;
+                    int[] caja = alphaBounds(b);
+                    byte[] anim = caja == null ? null
+                            : renderAnimado(b, caja, false, k == 0 ? Animacion.SALTO : Animacion.BALANCEO);
+                    b.recycle();
+                    if (anim == null) continue;
+                    if (!dir.isDirectory() && !dir.mkdirs()) return;
+                    escribir(f, anim);
+                } catch (Exception | OutOfMemoryError ignored) {
+                }
+            }
+        }
+    }
+
+    private static final Object RELLENOS_ANIMADOS = new Object();
+
+    /** Sticker animado: el dibujo algo más pequeño (para moverse) y los fotogramas en WebP animado ≤500 KB. */
+    private static byte[] renderAnimado(Bitmap src, int[] bounds, boolean contorno, int animacion) {
+        for (float area : new float[]{Animacion.AREA, Animacion.AREA - 50f}) {
+            Bitmap base = componer(src, bounds, area, contorno);
+            List<Bitmap> fs = null;
+            try {
+                fs = Animacion.dibujar(base, animacion);
+                byte[] webp = WebpAnimado.codificar(fs, Animacion.duraciones(animacion), MAX_ANIMADO_BYTES);
+                if (webp != null) return webp;
+            } finally {
+                base.recycle();
+                if (fs != null) for (Bitmap f : fs) f.recycle();
+            }
+        }
+        return null;
+    }
+
     /** Icono de bandeja 96×96 PNG (≤50 KB) del sticker más reciente. */
     private static void hacerIcono(Context c, Paquete p) {
-        if (p.propios.size() < MIN_STICKERS) asegurarRellenos(c, p.id);
+        if (p.propios.size() < MIN_STICKERS) asegurarRellenos(c, p.id, p.animado);
         File dir = carpeta(c, p.id);
         try {
             Bitmap src = null;

@@ -51,14 +51,16 @@ public final class PaqueteArchivo {
     public static final String FORMATO = "calco-stickers";
     public static final int VERSION_FORMATO = 1;
 
-    private static final int MAX_ARCHIVO = 6 * 1024 * 1024;
+    // 30 stickers animados de hasta 500 KB caben de sobra.
+    private static final int MAX_ARCHIVO = 16 * 1024 * 1024;
     private static final int MAX_ENTRADAS = 80;
-    private static final int MAX_WEBP = 100 * 1024;
+    private static final int MAX_WEBP = StickerManager.MAX_ANIMADO_BYTES;
+    private static final int MAX_WEBP_ESTATICO = 100 * 1024;
     private static final int MAX_PNG = 50 * 1024;
     private static final int MAX_JSON = 64 * 1024;
     private static final int MAX_TXT = 1024;
     /** Tope de bytes descomprimidos, incluidas las entradas que se ignoran (zips «bomba»). */
-    private static final long MAX_DESCOMPRIMIDO = 12L * 1024 * 1024;
+    private static final long MAX_DESCOMPRIMIDO = 20L * 1024 * 1024;
 
     private PaqueteArchivo() {
     }
@@ -90,6 +92,7 @@ public final class PaqueteArchivo {
             o.put("exportado", OffsetDateTime.now().toString());
             o.put("app", "Calco Studio " + version);
             o.put("icono", "tray.png");
+            if (p.animado) o.put("animado", true);
             JSONArray lista = new JSONArray();
             // En el orden en que se ven en la app; al importarlo se conserva.
             int total = p.propios.size();
@@ -269,6 +272,7 @@ public final class PaqueteArchivo {
         String nombre;
         String autor;
         long creado;
+        boolean animado;
         List<StickerManager.Entrante> stickers = new ArrayList<>();
         int descartados = 0;
         byte[] manifiesto = ficheros.get("pack.json");
@@ -285,6 +289,7 @@ public final class PaqueteArchivo {
             }
             nombre = o.optString("nombre", "");
             autor = o.optString("autor", "");
+            animado = o.optBoolean("animado", false);
             creado = StickerManager.fecha(o.opt("creado"));
             JSONArray lista = o.optJSONArray("stickers");
             if (lista != null) {
@@ -292,7 +297,7 @@ public final class PaqueteArchivo {
                     JSONObject s = lista.optJSONObject(i);
                     if (s == null) continue;
                     byte[] w = ficheros.get(s.optString("file", ""));
-                    if (stickers.size() >= StickerManager.MAX_STICKERS || !webpValido(w)) {
+                    if (stickers.size() >= StickerManager.MAX_STICKERS || !webpValido(w, animado)) {
                         descartados++;
                         continue;
                     }
@@ -307,13 +312,16 @@ public final class PaqueteArchivo {
             autor = texto(ficheros.get("author.txt"));
             creado = 0;
             List<String> nombres = new ArrayList<>(ficheros.keySet());
+            // Sin manifiesto: el tipo lo marca el primer sticker (WhatsApp no mezcla animados y estáticos).
+            animado = false;
             // Orden natural (2.webp antes que 10.webp).
             java.util.Collections.sort(nombres, (x, y) -> x.length() != y.length()
                     ? Integer.compare(x.length(), y.length()) : x.compareTo(y));
             for (String n : nombres) {
                 if (!n.toLowerCase(java.util.Locale.ROOT).endsWith(".webp")) continue;
                 byte[] w = ficheros.get(n);
-                if (stickers.size() >= StickerManager.MAX_STICKERS || !webpValido(w)) {
+                if (stickers.isEmpty() && w != null) animado = WebpAnimado.esAnimado(w);
+                if (stickers.size() >= StickerManager.MAX_STICKERS || !webpValido(w, animado)) {
                     descartados++;
                     continue;
                 }
@@ -325,7 +333,7 @@ public final class PaqueteArchivo {
         byte[] tray = ficheros.get("tray.png");
         if (!pngValido(tray)) tray = null;
         if (nombre.trim().isEmpty()) nombre = "Paquete importado";
-        String id = StickerManager.guardarImportado(c, nombre, autor, creado, stickers, tray);
+        String id = StickerManager.guardarImportado(c, nombre, autor, creado, stickers, tray, animado);
         StickerManager.Paquete p = StickerManager.paquete(c, id);
         return new Importado(id, p != null ? p.nombre : nombre, p != null ? p.autor : autor,
                 stickers.size(), descartados);
@@ -346,18 +354,46 @@ public final class PaqueteArchivo {
         return b == null ? "" : new String(b, StandardCharsets.UTF_8).trim();
     }
 
-    /** WebP de 512×512 (lo que pide WhatsApp). Solo se leen las dimensiones. */
-    private static boolean webpValido(byte[] b) {
-        if (b == null || b.length < 16 || b.length > MAX_WEBP) return false;
+    /**
+     * WebP de 512×512 (lo que pide WhatsApp) del tipo del paquete: animado de
+     * hasta 500 KB o estático de hasta 100 KB. Solo se leen las dimensiones.
+     */
+    private static boolean webpValido(byte[] b, boolean animado) {
+        if (b == null || b.length < 16 || b.length > (animado ? MAX_WEBP : MAX_WEBP_ESTATICO)) return false;
+        if (WebpAnimado.esAnimado(b) != animado) return false;
         if (b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F'
                 || b[8] != 'W' || b[9] != 'E' || b[10] != 'B' || b[11] != 'P') return false;
-        // WebP extendido con animación: WhatsApp no lo acepta en un paquete estático.
-        if (b.length > 20 && b[12] == 'V' && b[13] == 'P' && b[14] == '8' && b[15] == 'X'
-                && (b[20] & 0x02) != 0) return false;
+        if (animado) {
+            // Lienzo de la cabecera VP8X (Android 8 no lee el tamaño de un WebP animado con BitmapFactory).
+            if (b.length < 30) return false;
+            int w = 1 + ((b[24] & 0xFF) | (b[25] & 0xFF) << 8 | (b[26] & 0xFF) << 16);
+            int h = 1 + ((b[27] & 0xFF) | (b[28] & 0xFF) << 8 | (b[29] & 0xFF) << 16);
+            return w == 512 && h == 512 && animacionValida(b);
+        }
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(b, 0, b.length, o);
         return o.outWidth == 512 && o.outHeight == 512;
+    }
+
+    /** Recorre los trozos: al menos un fotograma, cada uno ≥8 ms y en total ≤10 s (lo que pide WhatsApp). */
+    private static boolean animacionValida(byte[] b) {
+        int p = 12;
+        int fotogramas = 0;
+        long total = 0;
+        while (p + 8 <= b.length) {
+            int n = (b[p + 4] & 0xFF) | (b[p + 5] & 0xFF) << 8 | (b[p + 6] & 0xFF) << 16 | (b[p + 7] & 0xFF) << 24;
+            if (n < 0 || n > b.length - p - 8) return false;
+            if (b[p] == 'A' && b[p + 1] == 'N' && b[p + 2] == 'M' && b[p + 3] == 'F') {
+                if (n < 16) return false;
+                int d = (b[p + 20] & 0xFF) | (b[p + 21] & 0xFF) << 8 | (b[p + 22] & 0xFF) << 16;
+                if (d < 8) return false;
+                total += d;
+                fotogramas++;
+            }
+            p += 8 + n + (n & 1);
+        }
+        return fotogramas > 0 && total <= 10_000;
     }
 
     private static boolean pngValido(byte[] b) {

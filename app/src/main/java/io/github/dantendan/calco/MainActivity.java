@@ -314,8 +314,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         t.setPadding(0, dp(10), 0, dp(8));
         lockHint.addView(t, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView s = Tema.texto(this, "Para salir: VOL+ y VOL− a la vez,\n"
-                + "o dos dedos quietos 3 segundos.", 15f, Tema.TEXTO);
+        TextView s = Tema.texto(this, "Para salir: VOL+ y VOL− a la vez.", 15f, Tema.TEXTO);
         lockHintTexto = s;
         s.setGravity(Gravity.CENTER);
         s.setLineSpacing(dp(3), 1f);
@@ -1314,9 +1313,10 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         tracing.setLocked(true);
         tracing.setTinte(mesa.tinte());
         if (tracing.partes()) tracing.irParte(tracing.parte());
-        lockHintTexto.setText(tracing.partes()
-                ? "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos.\nVOL+ hoja siguiente · VOL− anterior."
-                : "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos.");
+        String salir = mesa.desbloqueoTactil
+                ? "Para salir: VOL+ y VOL− a la vez,\no dos dedos quietos 3 segundos."
+                : "Para salir: VOL+ y VOL− a la vez.";
+        lockHintTexto.setText(tracing.partes() ? salir + "\nVOL+ hoja siguiente · VOL− anterior." : salir);
         actualizarParte(false);
 
         mostrarPistaBloqueo(4200);
@@ -1608,6 +1608,9 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         super.onPause();
         soltarTeclasVolumen();
         if (hoja instanceof HojaRecorte) hoja.cancelarTemporal();
+        if (hoja instanceof HojaExportar) {
+            ((HojaExportar) hoja).pararPrevia();
+        }
         tracing.setVerOriginal(false);
     }
 
@@ -1628,6 +1631,9 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         if (editor.vacio() && !locked) {
             inicio.refrescarRecientes();
             inicio.animar();
+        }
+        if (hoja instanceof HojaExportar) {
+            ((HojaExportar) hoja).reanudarPrevia();
         }
         // Deshacer y rehacer se pintan siempre según el historial real.
         alCambiar();

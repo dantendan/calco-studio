@@ -1,0 +1,101 @@
+{
+ "nombre": "Mascotas animadas · Partida 1: Guardada",
+ "autor": "Partida 1: Guardada",
+ "creado": "2026-12-05T14:30:00+01:00",
+ "version": 1,
+ "animado": true,
+ "stickers": [
+  {
+   "file": "01_punto_hola.webp",
+   "emojis": [
+    "👋",
+    "🙂"
+   ],
+   "text": "Punto saluda"
+  },
+  {
+   "file": "02_punto_jugamos.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Punto: ¿Jugamos?"
+  },
+  {
+   "file": "03_punto_gg.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Punto: ¡GG!"
+  },
+  {
+   "file": "04_kitsu_hola.webp",
+   "emojis": [
+    "👋",
+    "🙂"
+   ],
+   "text": "Kitsu saluda"
+  },
+  {
+   "file": "05_kitsu_jugamos.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Kitsu: ¿Jugamos?"
+  },
+  {
+   "file": "06_kitsu_gg.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Kitsu: ¡GG!"
+  },
+  {
+   "file": "07_raku_hola.webp",
+   "emojis": [
+    "👋",
+    "🙂"
+   ],
+   "text": "Raku saluda"
+  },
+  {
+   "file": "08_raku_jugamos.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "Raku: ¿Jugamos?"
+  },
+  {
+   "file": "09_raku_gg.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "Raku: ¡GG!"
+  },
+  {
+   "file": "10_gbo_hola.webp",
+   "emojis": [
+    "👋",
+    "🙂"
+   ],
+   "text": "G-BO saluda"
+  },
+  {
+   "file": "11_gbo_jugamos.webp",
+   "emojis": [
+    "🎮"
+   ],
+   "text": "G-BO: ¿Jugamos?"
+  },
+  {
+   "file": "12_gbo_gg.webp",
+   "emojis": [
+    "🎉",
+    "🏆"
+   ],
+   "text": "G-BO: ¡GG!"
+  }
+ ]
+}

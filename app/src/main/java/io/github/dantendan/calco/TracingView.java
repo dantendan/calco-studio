@@ -208,7 +208,8 @@ public class TracingView extends View {
     private float ultimoX;
     private float ultimoY;
 
-    // Desbloqueo con dos dedos.
+    // Desbloqueo con dos dedos (solo si se activa en la mesa de luz).
+    private boolean desbloqueoTactil;
     private boolean desbloqueando;
     private long desbloqueoDesde;
     private final float[] desbloqueoInicio = new float[4];
@@ -1766,10 +1767,17 @@ public class TracingView extends View {
     }
 
     // ------------------------------------------------------------------
-    // Bloqueo: solo dos dedos quietos durante 3 s
+    // Bloqueo: con el desbloqueo táctil activado, dos dedos quietos durante 3 s
     // ------------------------------------------------------------------
 
+    public void setDesbloqueoTactil(boolean si) {
+        desbloqueoTactil = si;
+        if (!si) cancelarDesbloqueo();
+    }
+
     private void gestoBloqueado(MotionEvent e) {
+        // Por defecto el tacto no desbloquea: la mano y el lápiz sobre el folio lo activaban sin querer.
+        if (!desbloqueoTactil) return;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (e.getPointerCount() == 2) {

@@ -27,6 +27,7 @@ public final class HojaMesaLuz extends Hoja {
     private final Tema.Deslizador ajusteRegla;
     private final TextView botonCalibrar;
     private final Switch partes;
+    private final Switch tactil;
     private final TextView[] papeles;
     private final TextView infoPartes;
     private boolean sincronizando;
@@ -127,7 +128,16 @@ public final class HojaMesaLuz extends Hoja {
         infoPartes.setPadding(0, dp(6), 0, 0);
         contenido.addView(infoPartes);
 
-        ayuda("Bloqueado: VOL+ y VOL− a la vez (o dos dedos quietos 3 s) para salir. "
+        contenido.addView(Tema.seccion(c, "Salir del bloqueo"));
+        tactil = Tema.interruptor(c, "También con dos dedos quietos 3 s");
+        tactil.setOnCheckedChangeListener((b, si) -> {
+            if (sincronizando) return;
+            m.desbloqueoTactil = si;
+            cambio();
+        });
+        contenido.addView(tactil);
+        ayuda("Bloqueado: VOL+ y VOL− a la vez para salir. Los dos dedos vienen desactivados porque la mano "
+                + "y el lápiz sobre el folio pueden activarlos sin querer. "
                 + "Con partes, VOL+ pasa a la hoja siguiente y VOL− a la anterior.");
         desplegable("mesa", desde, null);
     }
@@ -192,6 +202,7 @@ public final class HojaMesaLuz extends Hoja {
         sincronizando = true;
         real.setChecked(m.tamanoReal);
         partes.setChecked(m.partes);
+        tactil.setChecked(m.desbloqueoTactil);
         sincronizando = false;
         brillo.poner(m.brillo);
         for (int i = 0; i < temperaturas.length; i++) Tema.marcarFicha(c, temperaturas[i], m.temperatura == i);

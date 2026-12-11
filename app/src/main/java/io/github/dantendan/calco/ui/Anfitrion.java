@@ -85,6 +85,9 @@ public interface Anfitrion {
     /** Hoja para pasar de un modo a otro. */
     void mostrarModos();
 
+    /** Pregunta y, si se confirma, cierra el dibujo y vuelve a la pantalla de inicio. */
+    void cerrarDibujo();
+
     /** Exportar con un formato elegido (p. ej. sticker). */
     void mostrarExportar(int formato);
 

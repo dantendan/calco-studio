@@ -58,10 +58,19 @@ public final class Dialogos {
     }
 
     public static void confirmarSalida(Context c, Runnable salir) {
+        confirmarDescarte(c, "¿Salir de Calco Studio?", "Salir", salir);
+    }
+
+    /** Cerrar el dibujo y volver al inicio. */
+    public static void confirmarCerrarDibujo(Context c, Runnable cerrar) {
+        confirmarDescarte(c, "¿Cerrar el dibujo?", "Cerrar dibujo", cerrar);
+    }
+
+    /** Pregunta antes de perder lo que no se haya exportado. */
+    private static void confirmarDescarte(Context c, String pregunta, String textoAccion, Runnable salir) {
         Dialog dialogo = new Dialog(c, android.R.style.Theme_Material_Dialog_Alert);
         dialogo.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialogo.setCanceledOnTouchOutside(true);
-        String pregunta = "¿Salir de Calco Studio?";
         dialogo.setTitle(pregunta);
 
         LinearLayout panel = new LinearLayout(c);
@@ -81,7 +90,7 @@ public final class Dialogos {
         seguir.setOnClickListener(v -> dialogo.dismiss());
         seguir.setFocusableInTouchMode(true);
         botones.addView(seguir, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        Button confirmar = botonSalida(c, "Salir", 0, Tema.NARANJA);
+        Button confirmar = botonSalida(c, textoAccion, 0, Tema.NARANJA);
         confirmar.setOnClickListener(v -> {
             dialogo.dismiss();
             salir.run();

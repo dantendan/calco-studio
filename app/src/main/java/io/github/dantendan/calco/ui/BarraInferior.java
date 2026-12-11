@@ -109,6 +109,7 @@ public final class BarraInferior {
                 return;
             }
             boolean calcar = a.modo() == Anfitrion.MODO_CALCAR;
+            add(R.drawable.ic_cerrar, "Cerrar", a::cerrarDibujo);
             if (modo == 8) {
                 // Lienzo con vídeo: lo suyo primero; el collage automático no aplica.
                 add(R.drawable.ic_video, "Vídeo", () -> {

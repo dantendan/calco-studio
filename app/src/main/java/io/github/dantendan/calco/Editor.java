@@ -536,6 +536,26 @@ public final class Editor implements ImageEngine.Listener {
         confirmar("Vaciar lienzo");
     }
 
+    /**
+     * Cierra el dibujo: quita las capas, devuelve el lienzo, el fondo y el color
+     * a los de serie y empieza un historial nuevo, como al abrir la app.
+     */
+    public void cerrarDibujo() {
+        cancelarReproceso();
+        for (Layer l : doc.layers) {
+            motor.cancelar(l);
+            if (l.esEmoji()) l.soltarVistaEmoji();
+        }
+        doc.layers.clear();
+        restaurar(new Historial.Instantanea(new Document(), ""));
+        doc.active = -1;
+        secuencia = 0;
+        List<Bitmap> candidatos = new ArrayList<>();
+        historial.reiniciar(new Historial.Instantanea(doc, ""), candidatos);
+        liberar(candidatos);
+        avisar();
+    }
+
     /** Fin de un gesto que movió, escaló o giró la capa. */
     public void gestoTerminado() {
         ajustarNitidez();

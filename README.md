@@ -103,7 +103,8 @@ El icono se regenera con `python3 herramientas/icono.py` (necesita Pillow).
 
 ## Hoja de ruta
 
-- **1.9 (esta versión).** De vídeo a GIF: tramo, velocidad, al revés y bumerán, filtros, textos y emojis encima, y exportar como GIF de hasta 6 s o sticker animado de WhatsApp de hasta 10 s. Arreglado «Añadir a WhatsApp», que las versiones recientes de WhatsApp rechazaban en silencio.
+- **1.10 (esta versión).** «Cerrar» en la barra de herramientas: cierra el dibujo y vuelve a la pantalla de inicio sin salir de la app. Beta en Google Play.
+- **1.9.** De vídeo a GIF: tramo, velocidad, al revés y bumerán, filtros, textos y emojis encima, y exportar como GIF de hasta 6 s o sticker animado de WhatsApp de hasta 10 s. Arreglado «Añadir a WhatsApp», que las versiones recientes de WhatsApp rechazaban en silencio.
 - **1.8.** Stickers animados (latido, salto, balanceo, temblor y brillo), paquete animado de las mascotas, y el bloqueo de calco ya no se quita con dos dedos salvo que lo actives.
 - **1.7.** Paquetes de stickers de las mascotas y compartir paquetes en un archivo `.calcostickers` con autor y fecha.
 - **1.6.1.** El botón Atrás vuelve al paso anterior en vez de cerrar la app.

@@ -90,6 +90,8 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     private final List<Uri> pendientes = new ArrayList<>();
     private Layer capaHuecoPendiente;
     private int huecoPendiente = -1;
+    /** Sube al cerrar el dibujo: los trabajos en segundo plano de antes ya no tocan el lienzo nuevo. */
+    private int sesion;
     private TextView lockParte;
     private boolean volCombo;
     private boolean herramientaDesdeRecorte;
@@ -899,6 +901,26 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
     }
 
     @Override
+    public void cerrarDibujo() {
+        if (locked || editor.vacio()) return;
+        Dialogos.confirmarCerrarDibujo(this, () -> {
+            if (locked || destroyed) return;
+            descartarHojas();
+            ponerHerramienta(TracingView.SIN_HERRAMIENTA);
+            avisos.ocultarTodo();
+            sesion++;
+            modo = MODO_EDITAR;
+            modoPendiente = -1;
+            pendientes.clear();
+            capaHuecoPendiente = null;
+            huecoPendiente = -1;
+            editor.cerrarDibujo();
+            actualizarRelleno();
+            alCambiar();
+        });
+    }
+
+    @Override
     public void elegirModo(int m) {
         if (locked) return;
         modo = m;
@@ -1072,6 +1094,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         final android.content.ContentResolver cr = getContentResolver();
         aviso(uris.size() == 1 ? "Preparando la foto…" : "Preparando " + uris.size() + " fotos…", null, null);
         barraSup.ocupado(true);
+        final int s = sesion;
         Fotos.enFondo(() -> {
             int lado = Fotos.ladoPara(uris.size());
             List<Collage.Foto> fs = new ArrayList<>();
@@ -1089,6 +1112,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         }, c -> {
             if (destroyed) return;
             barraSup.ocupado(editor.ocupado());
+            if (s != sesion) return;
             if (c == null) {
                 aviso("No se pudieron abrir las fotos", null, null);
                 return;
@@ -1165,6 +1189,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         }
         final int libresTexto = Math.max(0, Editor.MAX_CAPAS - (editor.numCapas() - capas.size()) - 1);
         barraSup.ocupado(true);
+        final int s = sesion;
         Fotos.enFondo(() -> {
             Collage.Foto[] arr = new Collage.Foto[copias.size()];
             for (int i = 0; i < arr.length; i++) {
@@ -1176,7 +1201,7 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
         }, c -> {
             if (destroyed) return;
             barraSup.ocupado(editor.ocupado());
-            if (c == null || !editor.documento().layers.containsAll(capas)) return;
+            if (c == null || s != sesion || !editor.documento().layers.containsAll(capas)) return;
             Layer l = editor.reemplazarPorCollage(capas, c, capas.size() == 1 ? "Marco automático" : "Collage automático");
             if (l == null) return;
             modo = MODO_COLLAGE;
@@ -1340,11 +1365,12 @@ public class MainActivity extends Activity implements Anfitrion, Editor.Oyente, 
             aviso("No se pudo abrir la imagen", null, null);
             return;
         }
+        final int s = sesion;
         new Thread(() -> {
             try {
                 Bitmap bitmap = Fotos.decodificar(getContentResolver(), uri, 1800, null);
                 runOnUiThread(() -> {
-                    if (destroyed) {
+                    if (destroyed || s != sesion) {
                         bitmap.recycle();
                         return;
                     }

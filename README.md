@@ -9,7 +9,8 @@ Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
 
 <p align="center">
   <a href="https://dantendan.github.io/calco-studio/">Página web</a> ·
-  <a href="https://github.com/dantendan/calco-studio/releases/latest">Descargar la APK</a>
+  <a href="https://github.com/dantendan/calco-studio/releases/latest">Descargar la APK</a> ·
+  <a href="#beta-en-google-play">Beta en Google Play</a>
 </p>
 
 ---
@@ -51,6 +52,16 @@ Sin cuenta, sin anuncios, sin marca de agua y sin conexión a internet.</p>
 3. Requiere **Android 8.0** o superior.
 
 La APK se firma siempre con la misma clave. Las versiones nuevas se instalan encima sin perder nada.
+
+### Beta en Google Play
+
+Calco Studio también se prueba en Google Play antes de salir allí. Para entrar en la beta:
+
+1. Únete al grupo [Calco Studio beta](https://groups.google.com/g/calco-studio-beta) con tu cuenta de Google (el mismo correo que usas en Play Store).
+2. Abre [la página de la beta](https://play.google.com/apps/testing/io.github.dantendan.calco) y pulsa «Hacerse tester».
+3. Instala Calco Studio desde Google Play. Las actualizaciones llegarán solas.
+
+La versión de Google Play y la APK de GitHub no se instalan una encima de la otra: van firmadas por claves distintas. Para cambiar, guarda antes tus paquetes de stickers con «Compartir paquete», desinstala la que tengas e instala la otra. Puedes salir de la beta cuando quieras desde la misma página.
 
 ## Privacidad
 
